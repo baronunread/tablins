@@ -127,6 +127,21 @@ export async function adopt() {
   }));
 }
 
+// What a bot's desktop shows. A fresh boat desktop is an empty white screen (no windows, no wallpaper), so the tool dresses it:
+// a dark wallpaper and a Chrome window, first on a quiet welcome page, then on the site once it is served. Best effort and
+// never awaited: the commands run detached in the guest, so a failure leaves the plain desktop and nothing else.
+const WELCOME = (bot: string) => `<!doctype html><meta charset=utf-8><title>${bot}'s computer</title><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#16181d;color:#e8eaed;font:15px/1.5 system-ui,sans-serif}main{text-align:center}h1{font-size:20px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}p{margin:0;color:#8b919a}</style><main><h1>${bot}'s computer is ready</h1><p>The site shows up here as soon as it is built.</p></main>`;
+const OPEN = `export DISPLAY=:0 GOOGLE_API_KEY=x GOOGLE_DEFAULT_CLIENT_ID=x GOOGLE_DEFAULT_CLIENT_SECRET=x
+xsetroot -solid '#16181d'
+google-chrome --no-first-run --no-default-browser-check --new-window "$1" >/dev/null 2>&1 &
+sleep 2.5
+wmctrl -r :ACTIVE: -b add,maximized_vert,maximized_horz`;
+export async function openOnDesktop(id: string, port: number | null, bot: string) {
+  const target = port ? `http://localhost:${port}/` : "file:///home/user/.tabots/welcome.html";
+  const cmd = `mkdir -p ~/.tabots && cat > ~/.tabots/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tabots/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tabots/open.sh '${target}' >/dev/null 2>&1 < /dev/null &); echo ok`;
+  try { await boatApi("commands", { id, command: cmd, timeoutSeconds: 15 }); } catch {}
+}
+
 // ---- the tool ---------------------------------------------------------------------------------------------------------
 const SERVE = (port: number) => `mkdir -p ~/site && cd ~/site && (fuser -k ${port}/tcp >/dev/null 2>&1; true) && setsid nohup python3 -m http.server ${port} --bind 0.0.0.0 >/tmp/site.log 2>&1 < /dev/null & sleep 1; echo serving`;
 
@@ -165,7 +180,7 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
     case "create": {
       const ex = vmOf(bot);
       if (ex) { await wake(ex, signal); return text("You already have a computer; it is awake and ready."); }
-      await gate(bot, "vm.create", "Start a computer?", `A small boat VM in your account, about $${SMALL_USD_PER_H}/h. It sleeps when idle and is deleted when you ask.`, { background });
+      await gate(bot, "vm.create", "wants a computer", `Small Linux machine in your boat account · about $${SMALL_USD_PER_H.toFixed(2)}/h · sleeps when idle`, { background });
       const l = await limits();
       if (l.ok && l.active >= l.max) return fail(`Your boat account already has ${l.active} of ${l.max} computers running. Ask the user to put one to sleep, or finish with what you have.`);
       setStatus(bot, { state: "working", line: "Starting a computer…" });
@@ -173,8 +188,11 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const id = idOf(r);
       if (!id) return fail(boatError(r));
       upsertVm({ id, bot, label: "main", state: "starting", lastUsed: Date.now() });
+      // The card appears as soon as the machine starts, so the wait is shown instead of hidden.
+      pushFeed(bot, { kind: "computer", vmId: id });
       await waitState(id, READY, 90000, signal);
       markRunning(id);
+      void openOnDesktop(id, null, bot);
       return text("Your computer is ready (small Linux VM, user 'user', home /home/user, node, python3 and Chrome installed).");
     }
     case "exec": {
@@ -182,7 +200,7 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const cmd = String(a.command ?? "");
       if (!cmd) return fail("command is required");
       const browser = /agent-browser/.test(cmd);
-      await gate(bot, browser ? "browser" : "shell", browser ? "Use the browser?" : "Run a command on the computer?", cmd.slice(0, 160), { background });
+      await gate(bot, browser ? "browser" : "shell", browser ? "wants to use the browser" : "wants to run a command", cmd.slice(0, 160), { background });
       await wake(v, signal);
       setStatus(bot, { state: "working", line: browser ? "Using the browser…" : "Running a command…" });
       const sec = Math.min(Math.max(Number(a.timeoutSec) || 60, 1), 300);
@@ -204,11 +222,12 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
     case "host": {
       const v = need(a.target);
       const port = Number(a.port) || 3000;
-      if (a.public) await gate(bot, "vm.public", "Publish a public link?", `Port ${port} of the computer, open to anyone on the internet who has the link.`, { background });
+      if (a.public) await gate(bot, "vm.public", "wants to publish a public link", `Port ${port} of its computer, open to anyone who has the link.`, { background });
       await wake(v, signal);
       const r = await boatApi("host", { id: v.id, port, public: a.public === true, title: a.title ?? "tabots" });
       if (r.status !== 200 || !r.data?.url) return fail(boatError(r));
       touch(v.id);
+      void openOnDesktop(v.id, port, bot);
       pushFeed(bot, { kind: "link", vmId: v.id, url: r.data.url, title: String(a.title ?? "Live site") });
       return text(`The link is live and shown in the chat (${r.data.access === "public" ? "public" : "private"}).`, { access: r.data.access });
     }
@@ -226,7 +245,7 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
     case "resume": { const v = need(a.target); await wake(v, signal); return text("The computer is awake."); }
     case "delete": {
       const v = need(a.target);
-      await gate(bot, "vm.delete", "Delete a computer?", `${v.label === "main" ? "Its" : `"${v.label}" and its`} files are gone for good.`, { background });
+      await gate(bot, "vm.delete", "wants to delete a computer", `${v.label === "main" ? "Its" : `"${v.label}" and its`} files are gone for good.`, { background });
       const ok = await removeVm(v.id);
       return ok ? text("Deleted.") : fail("boat could not delete it.");
     }
@@ -248,8 +267,7 @@ async function forkStyles(bot: string, a: any, signal: AbortSignal | undefined, 
   const free = Math.max(0, l.max - othersRunning);
   const n = Math.min(styles.length, free);
   if (n < 1) return fail(`No room: ${l.max} computers may run at once and ${othersRunning} others are running. Ask the user to put one to sleep first.`);
-  const cost = (n * SMALL_USD_PER_H).toFixed(3);
-  await gate(bot, "vm.create", `Copy my computer ${n} time${n > 1 ? "s" : ""}?`, `${n} small boat VM${n > 1 ? "s" : ""}, about $${cost}/h${n < styles.length ? ` (your account runs ${l.max} at once, so ${n} instead of ${styles.length})` : ""}. The ones you don't pick are deleted.`, { background });
+  await gate(bot, "vm.create", `wants to copy its computer ${n} time${n > 1 ? "s" : ""}`, `${n} small Linux machine${n > 1 ? "s" : ""} · about $${(n * SMALL_USD_PER_H).toFixed(2)}/h${n < styles.length ? ` · your account runs ${l.max} at once, so ${n} instead of ${styles.length}` : ""} · the ones you don't pick are deleted`, { background });
   setStatus(bot, { state: "working", line: "Copying the computer…" });
   if (src.state === "running") { await boatApi("stop", { id: src.id }); await waitState(src.id, ["archived", "stopped"], 30000, signal); markAsleep(src.id); }
   const used = styles.slice(0, n);
