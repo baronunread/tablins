@@ -36,7 +36,7 @@ export type FeedItem = { id: string; at: number; bot: string } & (
 export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
 
 export type VmRec = { id: string; bot: string; label: string; state: "starting" | "running" | "asleep" | "deleting"; runningSince: number | null; accruedSec: number; lastUsed: number; day: string };
-export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string };
+export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string; on?: string }; // on: the teammate this bot is waiting for (handoff)
 export type Spend = { day: string; usd: number; tokensIn: number; tokensOut: number };
 export type Settings = { perms: Record<PermType, PermMode>; idleSleepSec: number; mode: "none" | "anthropic" | "emulator"; notified: boolean };
 
@@ -99,8 +99,12 @@ export function patchFeed(bot: string, id: string, p: Record<string, any>) {
 export const setStatus = (bot: string, st: Status) => set((s) => ({ status: { ...s.status, [bot]: st } }));
 // One source of truth for what a bot is doing: the raw status, overridden by anything that waits on the user.
 const NEEDS_PICK: Status = { state: "needs", line: "Pick a style" }, NEEDS_OK: Status = { state: "needs", line: "Needs your OK" }, NOT_STARTED: Status = { state: "asleep", line: "Not started" };
-export function statusOf(s: State, bot: string): Status { // returns stable objects: it is used as a store selector
-  const raw = s.status[bot] ?? NOT_STARTED;
+const AFTER = new Map<string, Status>();
+const afterReply = (from: string): Status => { let x = AFTER.get(from); if (!x) AFTER.set(from, (x = { state: "working", line: `Reading ${from}'s reply` })); return x; };
+export function statusOf(s: State, bot: string, waiting = true): Status { // returns stable objects: it is used as a store selector
+  let raw = s.status[bot] ?? NOT_STARTED;
+  // "Waiting on X" only holds while X is still at work; when X was stopped or finished, this bot is already past it.
+  if (waiting && raw.on && !isActive(statusOf(s, raw.on, false))) raw = afterReply(raw.on);
   const feed = s.feeds[bot] ?? [];
   if (feed.some((i) => i.kind === "forks" && !i.picked && i.styles.length > 1)) return NEEDS_PICK;
   if (feed.some((i) => i.kind === "approval" && i.status === "pending")) return NEEDS_OK;

@@ -44,9 +44,9 @@ export function toolsFor(bot: string, bg = false): any[] {
         await gate(bot, "bots", `wants to message ${a.to}`, a.task, { background: bg });
         const note = { kind: "handoff" as const, from: bot, to: a.to, task: a.task };
         pushFeed(bot, note); pushFeed(a.to, note);
-        setStatus(bot, { state: "working", line: `Waiting on ${a.to}` });
+        setStatus(bot, { state: "working", line: `Waiting on ${a.to}`, on: a.to });
         const reply = await send(a.to, `[from ${bot}] ${a.task}`, { from: bot, signal });
-        return text(`${a.to} replied: ${reply || "(no text)"}`);
+        return text(reply ? `${a.to} replied: ${reply}` : `${a.to} did not reply (the user may have stopped them).`);
       } catch (e: any) { return fail(String(e?.message ?? e)); }
     },
   };
@@ -250,6 +250,7 @@ export function submit(currentBot: string, input: string) {
 }
 export function interrupt(bot: string) {
   stopped.add(bot);
+  if (busy.has(bot)) setStatus(bot, { state: "idle", line: "Stopping…" }); // show it now; the run unwinds a moment later
   denyAll(bot);
   agents.get(bot)?.abort();
   agents.get(bot)?.clearAllQueues();
