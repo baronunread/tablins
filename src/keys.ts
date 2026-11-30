@@ -1,5 +1,5 @@
 // S5: API key at rest = AES-GCM ciphertext in IndexedDB; the CryptoKey is non-extractable, also in IndexedDB.
-const DB = "tabots-keys";
+const DB = "tablins-keys";
 const open = () => new Promise<IDBDatabase>((res, rej) => {
   const r = indexedDB.open(DB, 1);
   r.onupgradeneeded = () => { r.result.createObjectStore("crypto"); r.result.createObjectStore("keys"); };

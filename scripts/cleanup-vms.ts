@@ -1,4 +1,4 @@
-// Deletes every boat VM labelled project:tabots-dev, waits ~8 s and proves the list is empty.
+// Deletes every boat VM labelled project:tablins-dev, waits ~8 s and proves the list is empty.
 import { boat, log, sleep, LABEL } from "./boat.ts";
 const mine = async () => ((await boat("GET", "/sandboxes?limit=200")).data.sandboxes ?? []).filter((s: any) => s.labels?.project === LABEL && s.state !== "deleted");
 const list = await mine();

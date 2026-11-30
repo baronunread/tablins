@@ -6,9 +6,9 @@
   if (q.get("error")) { msg.error = q.get("error"); msg.error_description = q.get("error_description") || ""; }
   history.replaceState(null, "", "/auth/callback");
   var h = document.getElementById("h"), p = document.getElementById("p");
-  if (!msg.state || (!msg.code && !msg.error)) { h.textContent = "Sign-in failed"; p.textContent = "Go back to tabots and try again."; return; }
-  try { var ch = new BroadcastChannel("tabots-boat"); ch.postMessage(msg); ch.close(); } catch (e) {}
+  if (!msg.state || (!msg.code && !msg.error)) { h.textContent = "Sign-in failed"; p.textContent = "Go back to tablins and try again."; return; }
+  try { var ch = new BroadcastChannel("tablins-boat"); ch.postMessage(msg); ch.close(); } catch (e) {}
   h.textContent = msg.error ? "Sign-in failed" : "You're in.";
-  p.textContent = msg.error ? (msg.error_description || msg.error) : "You can close this window and go back to tabots.";
+  p.textContent = msg.error ? (msg.error_description || msg.error) : "You can close this window and go back to tablins.";
   if (!msg.error) setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
 })();

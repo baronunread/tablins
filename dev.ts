@@ -72,4 +72,4 @@ const s = Bun.serve({
     return new Response(f, { headers: { ...ISO, "cache-control": "no-store" } });
   },
 });
-console.log("tabots dev on", s.port, "-> emulate", EMULATE);
+console.log("tablins dev on", s.port, "-> emulate", EMULATE);

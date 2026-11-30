@@ -19,7 +19,7 @@ export function signInBoat(p: Pkce, onError: (m: string) => void): () => void {
   if (!c?.clientId) { onError("Sign in with boat is not switched on yet."); return () => {}; }
   const q = new URLSearchParams({ response_type: "code", client_id: c.clientId, redirect_uri: location.origin + "/auth/callback", scope: c.scopes, state: p.state, code_challenge: p.challenge, code_challenge_method: "S256" });
   window.open(c.authorizeUrl + "?" + q, "boat-signin", "popup=yes,width=520,height=720");
-  const ch = new BroadcastChannel("tabots-boat");
+  const ch = new BroadcastChannel("tablins-boat");
   const stop = () => { ch.close(); clearTimeout(t); };
   const t = setTimeout(() => { stop(); onError("Sign-in took too long. Try again."); }, 5 * 60 * 1000);
   ch.onmessage = async (ev) => {

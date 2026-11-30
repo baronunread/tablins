@@ -51,12 +51,12 @@ export function denyAll(bot: string) {
 export const hasOpenApproval = (bot: string) => [...waiters.values()].some((w) => w.bot === bot);
 
 // ---- needs-you inbox: count in the tab title + a browser notification ---------------------------------------
-const baseTitle = "tabots";
+const baseTitle = "tablins";
 export function syncTitle(n: number) { document.title = n > 0 ? `(${n}) ${baseTitle}` : baseTitle; }
 function notify(bot: string, title: string) {
   try {
     if (document.visibilityState === "visible" && document.hasFocus()) return;
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(`${bot} needs you`, { body: title, tag: "tabots-needs" });
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(`${bot} needs you`, { body: title, tag: "tablins-needs" });
   } catch {}
 }
 export async function askNotifications() {

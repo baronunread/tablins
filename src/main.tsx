@@ -9,10 +9,10 @@ import { BOT_DEFS } from "./bots";
 import { submit } from "./runtime";
 import { gate } from "./perms";
 
-const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tabots error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
+const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tablins error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
 addEventListener("error", (e: any) => showErr(e.error ?? e.message));
 addEventListener("unhandledrejection", (e: any) => showErr(e.reason));
-try { applyTheme(localStorage.getItem("tabots.theme") ?? "system"); } catch {}
+try { applyTheme(localStorage.getItem("tablins.theme") ?? "system"); } catch {}
 
 async function init() {
   await load();
@@ -21,7 +21,7 @@ async function init() {
   const mode = get().settings.mode;
   set((s) => ({ hasKey, settings: { ...s.settings, mode: hasKey ? "anthropic" : mode === "emulator" ? "emulator" : "none" } }));
   // Owner dev mode is only offered by the local dev Worker; remember the choice on this device.
-  try { if (get().config?.ownerDev && localStorage.getItem("tabots.owner") === "1") useOwnerDev(); } catch {}
+  try { if (get().config?.ownerDev && localStorage.getItem("tablins.owner") === "1") useOwnerDev(); } catch {}
   // Without a key a returning user still sees their chats; the composer asks for a key.
   if (get().onboarded) set({ status: Object.fromEntries(BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }])) as any });
   startIdleWatcher();
@@ -34,6 +34,6 @@ addEventListener("pagehide", () => stopAllOnClose());
 class Boundary extends React.Component<{ children: any }, { e: any }> {
   state = { e: null as any };
   static getDerivedStateFromError(e: any) { return { e }; }
-  render() { return this.state.e ? <pre style={{ padding: 16, whiteSpace: "pre-wrap" }}>tabots hit an error: {String(this.state.e?.stack ?? this.state.e).slice(0, 800)}</pre> : this.props.children; }
+  render() { return this.state.e ? <pre style={{ padding: 16, whiteSpace: "pre-wrap" }}>tablins hit an error: {String(this.state.e?.stack ?? this.state.e).slice(0, 800)}</pre> : this.props.children; }
 }
 createRoot(document.getElementById("root")!).render(<Boundary><React.Suspense fallback={<p style={{ padding: 16 }}>Loading…</p>}><App /></React.Suspense></Boundary>);

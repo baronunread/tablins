@@ -18,7 +18,7 @@ import { markAsleep } from "../computer";
 
 const usd = (n: number) => "$" + (n < 0.1 ? n.toFixed(3) : n.toFixed(2));
 const modelUsd = (s: ReturnType<typeof get>, bot?: string) => Object.entries(s.spend).filter(([b, v]) => v.day === today() && (!bot || b === bot)).reduce((a, [, v]) => a + v.usd, 0);
-const OPEN_SETTINGS = "tabots:settings";
+const OPEN_SETTINGS = "tablins:settings";
 
 // SWR keeps the "N computers on · $X today" line fresh; it ticks only while a computer is on, and pauses in a hidden tab.
 function useTotals() {
@@ -67,7 +67,7 @@ function WherePill() {
             {state === "err" && <span className="err" role="alert" style={{ flexBasis: "100%" }}>{msg}</span>}
           </form>
         )}
-        <div className="fine">Only used to email you about tabots Cloud. Reply to unsubscribe.</div>
+        <div className="fine">Only used to email you about tablins Cloud. Reply to unsubscribe.</div>
       </PopoverContent>
     </Popover>
   );
@@ -86,7 +86,7 @@ function Sidebar() {
   useEffect(() => { syncTitle(needs.length); }, [needs.length]);
   return (
     <aside className="side">
-      <div className="top"><b>tabots</b><WherePill /></div>
+      <div className="top"><b>tablins</b><WherePill /></div>
       <nav className="bots" aria-label="Your team">
         {BOTS.map((b) => {
           const st = statusOf({ ...get(), feeds, status }, b);
@@ -167,10 +167,10 @@ const Seg = ({ value, onChange, opts, label }: { value: string; onChange: (v: st
 );
 
 export function applyTheme(t: string) {
-  try { localStorage.setItem("tabots.theme", t); } catch {}
+  try { localStorage.setItem("tablins.theme", t); } catch {}
   if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
 }
-const theme = () => { try { return localStorage.getItem("tabots.theme") ?? "system"; } catch { return "system"; } };
+const theme = () => { try { return localStorage.getItem("tablins.theme") ?? "system"; } catch { return "system"; } };
 
 // The model key form, shared by first run and settings.
 function KeyForm() {
@@ -226,10 +226,10 @@ function SettingsDialog() {
             <div className="prow"><div>boat<small>{boat}</small></div>
               {s.auth.mode === "none" ? (
                 <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tabots.owner", "1"); } catch {} useOwnerDev(); }}>Use owner dev account</button>}
+                  {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tablins.owner", "1"); } catch {} useOwnerDev(); }}>Use owner dev account</button>}
                   <button className="boatbtn" disabled={!s.config?.clientId || !pkce} title={s.config?.clientId ? "" : "Not switched on yet"} onClick={() => pkce && signInBoat(pkce, setErr)}>Sign in with boat</button>
                 </span>
-              ) : <button className="btn sm" onClick={() => { try { localStorage.removeItem("tabots.owner"); } catch {} signOut(); }}>Sign out</button>}
+              ) : <button className="btn sm" onClick={() => { try { localStorage.removeItem("tablins.owner"); } catch {} signOut(); }}>Sign out</button>}
             </div>
             {!s.config?.clientId && s.auth.mode === "none" && <small className="mut">Sign in with boat is not switched on yet.</small>}
             {err && <div className="err">{err}</div>}
@@ -289,7 +289,7 @@ function FirstRun() {
             {!boatOk && <div className="fld" style={{ alignItems: "center" }}>
               <button className="boatbtn" disabled={!s.config?.clientId || !pkce} onClick={() => pkce && signInBoat(pkce, setErr)}>Sign in with boat</button>
               {!s.config?.clientId && <small style={{ margin: 0 }}>Not switched on yet.</small>}
-              {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tabots.owner", "1"); } catch {} useOwnerDev(); }}>Use the owner dev account (local only)</button>}
+              {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tablins.owner", "1"); } catch {} useOwnerDev(); }}>Use the owner dev account (local only)</button>}
             </div>}
             {err && <div className="err">{err}</div>}
           </section>

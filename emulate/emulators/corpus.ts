@@ -38,10 +38,10 @@ export const DOCS: Doc[] = [
     markdown: "# Example Domain\n\nThis domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.\n\n[More information...](https://www.iana.org/domains/example)",
   },
   {
-    url: "https://tabots.example/pricing",
+    url: "https://tablins.example/pricing",
     title: "Bot teams in your browser tab: pricing",
     description: "Bring your own model key and your own compute. Free to try, cloud director on the waitlist.",
-    keywords: ["tabots", "pricing", "bots", "team", "browser", "byok", "waitlist"],
+    keywords: ["tablins", "pricing", "bots", "team", "browser", "byok", "waitlist"],
     markdown: "# Pricing\n\nBring your own model key. The page runs the bots; nothing is hosted for you.\n\n| Plan | Price |\n|---|---|\n| Tab | free |\n| Cloud director | waitlist |\n",
   },
 ];

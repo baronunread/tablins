@@ -1,4 +1,4 @@
-# tabots
+# tablins
 
 A team of AI bots that runs in your browser tab. You bring your own model key and your own compute (a boat VM per bot that needs a computer). Apache-2.0. A demo, plus a waitlist for a cloud version.
 
@@ -14,8 +14,8 @@ bun install
 bun scripts/make-dev-vars.ts   # writes .dev.vars (gitignored) from ../secrets/boat-api.env, never prints it
 bun build.ts                   # bundles to public/
 EMULATE_BASE=4214 node node_modules/.bin/emulate start --config emulate/emulate.config.ts   # AI + Cloudflare search + browser emulators
-portless tabots bun dev.ts     # https://tabots.local (COOP/COEP + OPFS need a secure context)
-bun scripts/cleanup-vms.ts     # delete every VM labelled tabots-dev and prove none are left
+portless tablins bun dev.ts     # https://tablins.local (COOP/COEP + OPFS need a secure context)
+bun scripts/cleanup-vms.ts     # delete every VM labelled tablins-dev and prove none are left
 ```
 
 The guest `busybox` (for routines) is not committed: put `busybox-static` (arm64, 1.37) at `public/guest/busybox`.

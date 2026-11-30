@@ -1,4 +1,4 @@
-// tabots Worker: a stateless pass-through to boat, web search + page reading with daily caps, and the waitlist.
+// tablins Worker: a stateless pass-through to boat, web search + page reading with daily caps, and the waitlist.
 // The caller's bearer token is forwarded to boat and forgotten. Nothing here logs a token or a URL that carries one.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Env {
@@ -10,7 +10,7 @@ export interface Env {
   BOAT_AUTHORIZE_URL: string;
   BOAT_TOKEN_URL: string;
   BOAT_CLIENT_ID?: string; // empty: Sign in with boat shows "not switched on"
-  LABEL: string; // label put on every VM, e.g. "tabots" (dev: "tabots-dev")
+  LABEL: string; // label put on every VM, e.g. "tablins" (dev: "tablins-dev")
   ALLOWED_ORIGINS?: string; // comma separated exact origins, only needed when the page is served from elsewhere
   DEV_OWNER?: string; // local dev only: "1" lets calls without a bearer use BOAT_API_KEY
   BOAT_API_KEY?: string; // owner key, only ever set by .dev.vars for local dev
@@ -72,7 +72,7 @@ async function boatCall(env: Env, a: Auth, method: string, path: string, body?: 
 
 // The allowlist. Each action maps to ONE boat call; body fields are picked, never forwarded blindly.
 async function boatAction(action: string, b: any, env: Env, a: Auth) {
-  const label = env.LABEL || "tabots";
+  const label = env.LABEL || "tablins";
   const id = typeof b.id === "string" ? b.id : "";
   const needId = () => (ID.test(id) ? null : { status: 400, data: { error: "bad_id" } });
   const ttl = (v: any) => Math.min(Math.max(Number(v) || 1800, 60), MAX_TTL);
@@ -95,7 +95,7 @@ async function boatAction(action: string, b: any, env: Env, a: Auth) {
     case "fork":
       return needId() || call("POST", `/sandboxes/${id}/fork`, { type: size(b.type), ttlSeconds: ttl(b.ttlSeconds), labels: { project: label } });
     case "host":
-      return needId() || call("POST", `/sandboxes/${id}/host`, { port: Math.min(Math.max(Number(b.port) | 0, 1024), 65535), public: b.public === true, title: String(b.title || "tabots").slice(0, 60) });
+      return needId() || call("POST", `/sandboxes/${id}/host`, { port: Math.min(Math.max(Number(b.port) | 0, 1024), 65535), public: b.public === true, title: String(b.title || "tablins").slice(0, 60) });
     case "desktop":
       return needId() || call("POST", `/sandboxes/${id}/desktop?theme=${b.theme === "light" ? "light" : "dark"}`, {});
     case "commands":
@@ -123,7 +123,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 const CAPS: Record<string, number> = { search: 50, read: 30 };
 async function ipHashOf(request: Request, env: Env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  return (await sha256((env.IP_SALT || "tabots") + ip)).slice(0, 32);
+  return (await sha256((env.IP_SALT || "tablins") + ip)).slice(0, 32);
 }
 // Counts the call BEFORE it runs (a failed upstream call can still cost us, so it still counts).
 async function capHit(env: Env, ip: string, kind: string): Promise<{ ok: boolean; used: number; cap: number }> {
@@ -198,7 +198,7 @@ async function waitlist(request: Request, env: Env, h: Record<string, string>) {
   const email = String(b?.email || "").trim().toLowerCase();
   if (email.length > 254 || !EMAIL.test(email)) return json({ error: "bad_email", message: "That email does not look right." }, 400, h);
   const use = typeof b?.use === "string" ? b.use.trim().slice(0, 500) : null;
-  const ipHash = (await sha256((env.IP_SALT || "tabots") + (request.headers.get("cf-connecting-ip") || "unknown"))).slice(0, 32);
+  const ipHash = (await sha256((env.IP_SALT || "tablins") + (request.headers.get("cf-connecting-ip") || "unknown"))).slice(0, 32);
   const now = Math.floor(Date.now() / 1000);
   // At most 5 attempts per IP per hour; the attempts table keeps only salted hashes.
   await env.DB.prepare("DELETE FROM attempts WHERE at < ?").bind(now - 3600).run();
@@ -240,7 +240,7 @@ export default {
     const post = request.method === "POST";
     if (p === "/api/health") return json({ ok: true }, 200, h);
     if (p === "/api/config") {
-      return json({ clientId: env.BOAT_CLIENT_ID || "", authorizeUrl: env.BOAT_AUTHORIZE_URL, scopes: SCOPES, issuer: ISSUER, ownerDev: env.DEV_OWNER === "1" && !!env.BOAT_API_KEY, devModel: env.DEV_MODEL === "1", label: env.LABEL || "tabots" }, 200, h);
+      return json({ clientId: env.BOAT_CLIENT_ID || "", authorizeUrl: env.BOAT_AUTHORIZE_URL, scopes: SCOPES, issuer: ISSUER, ownerDev: env.DEV_OWNER === "1" && !!env.BOAT_API_KEY, devModel: env.DEV_MODEL === "1", label: env.LABEL || "tablins" }, 200, h);
     }
     if (p === "/api/token") return post ? handleToken(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/waitlist") return post ? waitlist(request, env, h) : json({ error: "method" }, 405, h);

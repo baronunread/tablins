@@ -1,7 +1,7 @@
 // Tiny IndexedDB key-value store for non-secret app state (history, VM registry, spend, settings).
 // Secrets never go here: model keys live in keys.ts (encrypted), desktop URLs live in memory only.
 const open = () => new Promise<IDBDatabase>((res, rej) => {
-  const r = indexedDB.open("tabots-state", 1);
+  const r = indexedDB.open("tablins-state", 1);
   r.onupgradeneeded = () => r.result.createObjectStore("kv");
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });

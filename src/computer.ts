@@ -135,12 +135,12 @@ const OPEN = `PORT="$1"
 export DISPLAY=:0 GOOGLE_API_KEY=x GOOGLE_DEFAULT_CLIENT_ID=x GOOGLE_DEFAULT_CLIENT_SECRET=x
 [ -f ~/.config/boat/wallpaper.png ] || { mkdir -p ~/.config/boat; convert -size 1920x1080 gradient:"#262a33-#14161a" ~/.config/boat/wallpaper.png; }
 # the site if something answers on its port (a woken computer has no web server yet), else the welcome page
-URL=file:///home/user/.tabots/welcome.html
+URL=file:///home/user/.tablins/welcome.html
 [ -n "$PORT" ] && curl -fs -o /dev/null --max-time 2 "http://localhost:$PORT/" && URL="http://localhost:$PORT/"
 # Chrome already open on this desktop: reuse its window (raise it, navigate the current tab) instead of opening another one.
 if wmctrl -l 2>/dev/null | grep -qi 'google-chrome\|chrome'; then
   wmctrl -x -a google-chrome 2>/dev/null || wmctrl -a Chrome
-  if [ "$(cat ~/.tabots/last-url 2>/dev/null)" != "$URL" ]; then
+  if [ "$(cat ~/.tablins/last-url 2>/dev/null)" != "$URL" ]; then
     if command -v xdotool >/dev/null 2>&1; then xdotool key --clearmodifiers ctrl+l; sleep 0.2; xdotool type --delay 5 "$URL"; xdotool key Return
     else google-chrome "$URL" >/dev/null 2>&1 & fi # no way to drive the tab: a new tab in the same window, never a new window
   fi
@@ -149,10 +149,10 @@ else
   sleep 2.5
   wmctrl -r :ACTIVE: -b add,maximized_vert,maximized_horz
 fi
-echo "$URL" > ~/.tabots/last-url`;
+echo "$URL" > ~/.tablins/last-url`;
 const sitePort = new Map<string, number>(); // the port each computer serves its site on, once known
 export async function openOnDesktop(id: string, port: number | null, bot: string) {
-  const cmd = `mkdir -p ~/.tabots && cat > ~/.tabots/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tabots/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tabots/open.sh '${port ?? ""}' >/dev/null 2>&1 < /dev/null &); echo ok`;
+  const cmd = `mkdir -p ~/.tablins && cat > ~/.tablins/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tablins/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tablins/open.sh '${port ?? ""}' >/dev/null 2>&1 < /dev/null &); echo ok`;
   try { await boatApi("commands", { id, command: cmd, timeoutSeconds: 15 }); } catch {}
 }
 
@@ -239,7 +239,7 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const port = Number(a.port) || 3000;
       if (a.public) await gate(bot, "vm.public", "wants to publish a public link", `Port ${port} of its computer, open to anyone who has the link.`, { background });
       await wake(v, signal);
-      const r = await boatApi("host", { id: v.id, port, public: a.public === true, title: a.title ?? "tabots" });
+      const r = await boatApi("host", { id: v.id, port, public: a.public === true, title: a.title ?? "tablins" });
       if (r.status !== 200 || !r.data?.url) return fail(boatError(r));
       touch(v.id);
       sitePort.set(v.id, port);
