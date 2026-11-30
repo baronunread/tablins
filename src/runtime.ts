@@ -230,15 +230,22 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
     // The sign-in card goes after the bot's reply, and the bot waits for it.
     if (needsSignin.delete(bot)) {
       if (boatReady()) queueMicrotask(() => void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" })); // signed in mid-turn
-      else { pushFeed(bot, { kind: "signin" }); waitingSignin.add(bot); }
+      else pushFeed(bot, { kind: "signin" });
     }
   }
 }
 
 // After you sign in with boat, every bot that asked for it carries on by itself.
-const waitingSignin = new Set<string>();
+// Read from the saved chat, so it also works after a reload: a bot whose latest sign-in card is still open is waiting.
+const openSignin = (bot: string) => [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "signin" && !i.done) as Extract<FeedItem, { kind: "signin" }> | undefined;
+/** Mark the bot's open sign-in card as handled and tell the bot to carry on. Also the card's Continue button. */
+export function continueAfterSignin(bot: string) {
+  const card = openSignin(bot);
+  if (card) patchFeed(bot, card.id, { done: true });
+  if (!busy.has(bot)) void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" });
+}
 if (typeof addEventListener === "function") addEventListener("tablins:boat-signed-in", () => {
-  for (const bot of [...waitingSignin]) { waitingSignin.delete(bot); void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" }); }
+  for (const bot of BOTS) if (openSignin(bot)) continueAfterSignin(bot);
 });
 
 // A short plain-words label for a shell command, so the steps list reads like what happened.

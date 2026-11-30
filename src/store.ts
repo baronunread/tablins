@@ -35,7 +35,7 @@ export type FeedItem = { id: string; at: number; bot: string } & (
   | { kind: "handoff"; from: string; to: string; task: string }
   | { kind: "note"; text: string }
   | { kind: "thought"; text: string; ms: number } // the reasoning of one model turn, folded once it is done
-  | { kind: "signin" } // a Sign in with boat button in the chat, when a bot needs a computer and you are signed out
+  | { kind: "signin"; done?: boolean } // done: the bot was told to carry on after you signed in // a Sign in with boat button in the chat, when a bot needs a computer and you are signed out
 );
 export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
 

@@ -4,7 +4,7 @@ import { Streamdown } from "streamdown";
 import { get, isEmulator, useStore, statusOf, isActive, type FeedItem, type Step, botVmUsd } from "../store";
 import { decide } from "../perms";
 import { freshDesktop, pickStyle, sleepVm, wake, touch } from "../computer";
-import { submit } from "../runtime";
+import { continueAfterSignin, submit } from "../runtime";
 import { UI } from "../jr";
 import { Face } from "./face";
 import { BoatSignIn } from "./controls";
@@ -269,7 +269,7 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
   switch (item.kind) {
     case "user": return <div className="you">{item.text}</div>;
     case "note": return <div className="note">{item.text}</div>;
-    case "signin": return <SignInCard bot={item.bot} />;
+    case "signin": return <SignInCard item={item} bot={item.bot} />;
     case "thought": return <Thought item={item} />;
     case "handoff": return <div className="handoff"><Face name={item.from} size={16} /><Arrow /><Face name={item.to} size={16} /><span className="hv"><b>{item.from}</b> to <b>{item.to}</b>: {item.task.replace(/^[A-Z-]+: /, "")}</span></div>;
     default: return (
@@ -311,9 +311,17 @@ async function onUiAction(bot: string, name: string, p: any) {
 const STALE = /\bpick (the one|one|a style)\b/i;
 
 /** Shown when a bot needs a computer and you are signed out of boat. Turns into a short confirmation once you sign in. */
-function SignInCard({ bot }: { bot: string }) {
+function SignInCard({ item, bot }: { item: Extract<FeedItem, { kind: "signin" }>; bot: string }) {
   const mode = useStore((s) => s.auth.mode);
-  if (mode !== "none") return <div className="note">Signed in with boat. {bot} carries on.</div>;
+  const running = useStore((s) => isActive(statusOf(s, bot)));
+  // Signed in: one quiet step line on the bot's side, like a tool call. Continue only when nothing is running yet.
+  if (mode !== "none") return (
+    <div className="msg"><span style={{ width: 24, flex: "none" }} />
+      <div className="body"><div className="signed"><Check /><span>signed in with boat</span>
+        {!running && !item.done && <button className="btn sm" onClick={() => continueAfterSignin(bot)}>Continue</button>}
+      </div></div>
+    </div>
+  );
   return (
     <div className="signc">
       <div className="signt"><b>{bot} needs a computer.</b> Sign in with boat to give it one. You pay boat directly.</div>
