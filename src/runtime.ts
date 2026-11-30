@@ -8,13 +8,15 @@ import { computerTool, limits, text, fail, sleepVm, needsSignin } from "./comput
 import { boatReady } from "./auth";
 import { isStaleChunk, offerReload } from "./stale";
 import { deleteCred, loadCred, saveCred, type CredKind } from "./keys";
-import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
+import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval, taint, untaint, isTainted } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
 import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, isEmulator, BOTS, type FeedItem, type Step } from "./store";
 import { kvGet, kvSet } from "./db";
+import { githubTool } from "./github";
 
 const agents = new Map<string, Agent>();
+const MAX_CALLS = 80; // tool calls per task: a looping model on the user's own key stops here
 const busy = new Set<string>();
 const stopped = new Set<string>(); // bots the user stopped during the current run
 export const isBusy = (bot: string) => busy.has(bot);
@@ -35,7 +37,7 @@ export function toolsFor(bot: string, bg = false): any[] {
   const lin = botTools(bot) as any;
   const web = webTools() as any;
   const webWrapped = (t: any) => ({ ...t, async execute(id: string, a: any, s?: AbortSignal) {
-    try { await gate(bot, "web", "wants to read the web", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
+    try { await gate(bot, "web", "wants to read the web", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); taint(bot); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
   } });
   const handoff = {
     name: "handoff", label: "Hand off", description: "Give a task to a teammate and wait for their reply. to is Builder or Scout.",
@@ -47,6 +49,7 @@ export function toolsFor(bot: string, bg = false): any[] {
         await gate(bot, "bots", `wants to message ${a.to}`, a.task, { background: bg });
         const note = { kind: "handoff" as const, from: bot, to: a.to, task: a.task };
         pushFeed(bot, note); pushFeed(a.to, note);
+        if (isTainted(bot)) taint(a.to); // the task may carry text the sender read elsewhere
         setStatus(bot, { state: "working", line: `Waiting on ${a.to}`, on: a.to });
         const reply = await send(a.to, `[from ${bot}] ${a.task}`, { from: bot, signal });
         return text(reply ? `${a.to} replied: ${reply}` : `${a.to} did not reply (the user may have stopped them).`);
@@ -78,8 +81,8 @@ export function toolsFor(bot: string, bg = false): any[] {
   const showUi = { name: "show_ui", label: "Show UI", description: "Render a small UI card for the user. Input is a json-render spec.", parameters: showUiSchema(), executionMode: "sequential", async execute() { return text("ui shown"); } };
   const files = [wrap(bot, "files", lin.read_file, bg), wrap(bot, "files", lin.write_file, bg)];
   switch (bot) {
-    case "Chief of Staff": return [...files, handoff, checkLimits, schedule];
-    case "Builder": return [computerTool(bot, { background: bg }), ...files];
+    case "Chief of Staff": return [...files, handoff, checkLimits, schedule, githubTool(bot, { background: bg })];
+    case "Builder": return [computerTool(bot, { background: bg }), githubTool(bot, { background: bg }), ...files];
     default: return [webWrapped(web.web_search), webWrapped(web.read_page), computerTool(bot, { background: bg }), ...files, showUi];
   }
 }
@@ -124,9 +127,9 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   a.state.model = getModel(); // the team model may have changed since this agent was made; its history stays
   if (o.background) a.state.tools = toolsFor(bot, true);
   else a.state.tools = toolsFor(bot, false);
-  if (!o.from && !o.background) pushFeed(bot, { kind: "user", text: textIn });
+  if (!o.from && !o.background) { pushFeed(bot, { kind: "user", text: textIn }); untaint(bot); } // a new task from you starts clean
   stopped.delete(bot);
-  let stepsId: string | null = null, textId: string | null = null, buf = "", uiId: string | null = null, final = "";
+  let stepsId: string | null = null, textId: string | null = null, buf = "", uiId: string | null = null, final = "", calls = 0;
   // Steps are one quiet list per stretch of work. A step that waits behind an approval is placed after that approval, and a
   // group is only extended while it is still the last thing in the chat, so the order on screen is the order it happened.
   const byCall = new Map<string, Step>(), placed = new Set<string>(), held: Step[] = [];
@@ -190,6 +193,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         break;
       }
       case "tool_execution_start": {
+        if (++calls === MAX_CALLS) { pushFeed(bot, { kind: "note", text: `${bot} stopped after ${MAX_CALLS} steps in one task. Send a message to let it continue.` }); stopped.add(bot); a.abort(); break; }
         if (e.toolName === "show_ui") break;
         const st: Step = { id: uid(), label: stepLabel(e.toolName, e.args), state: "run", at: Date.now() };
         byCall.set(e.toolCallId ?? e.toolName, st);

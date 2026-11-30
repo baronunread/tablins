@@ -7,10 +7,12 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' https://mirror.unkernel.dev https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.x.ai https://api.groq.com https://api.mistral.ai https://api.deepseek.com",
+  "connect-src 'self' https://mirror.unkernel.dev https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.x.ai https://api.groq.com https://api.mistral.ai https://api.deepseek.com https://api.github.com",
   "frame-src https://*.on.boat.dev",
   "object-src 'none'",
   "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
 ].join("; ");
 
 export const ISO = {

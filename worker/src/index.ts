@@ -9,7 +9,10 @@ export interface Env {
   BOAT_API_BASE_ALT?: string; // OAuth tokens may live on the /box path
   BOAT_AUTHORIZE_URL: string;
   BOAT_TOKEN_URL: string;
-  BOAT_CLIENT_ID?: string; // empty: Sign in with boat shows "not switched on"
+  BOAT_CLIENT_ID?: string;
+  GITHUB_CLIENT_ID?: string; // the tablins GitHub App (user-to-server tokens); empty = GitHub off
+  GITHUB_APP_SLUG?: string;
+  GITHUB_CLIENT_SECRET?: string; // secret: only for the code exchange and refresh, never sent to the browser // empty: Sign in with boat shows "not switched on"
   LABEL: string; // label put on every VM, e.g. "tablins" (dev: "tablins-dev")
   ALLOWED_ORIGINS?: string; // comma separated exact origins, only needed when the page is served from elsewhere
   DEV_OWNER?: string; // local dev only: "1" lets calls without a bearer use BOAT_API_KEY
@@ -25,7 +28,11 @@ const SCOPES = "sandbox.create sandbox.read sandbox.delete-own sandbox.fork sand
 const ISSUER = "https://boat.dev";
 const BOAT_TIMEOUT_MS = 25000;
 
+// Owner dev mode (the owner's boat key, no sign-in) only ever answers on the developer's own machine.
+const isLocal = (request: Request) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(request.url).hostname);
 function corsHeaders(request: Request, env: Env): Record<string, string> {
+  // The landing site may only call the waitlist; everything else is same-origin.
+  if (new URL(request.url).pathname !== "/api/waitlist") return { vary: "origin" };
   const o = request.headers.get("origin") || "";
   const ok = !!o && (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).includes(o);
   return ok
@@ -43,7 +50,7 @@ type Auth = { token: string; owner: boolean };
 function auth(request: Request, env: Env): Auth | { err: [any, number] } {
   const m = /^Bearer ([A-Za-z0-9._~+\/=-]{8,4096})$/.exec(request.headers.get("authorization") || "");
   if (m) return { token: m[1]!, owner: false };
-  if (env.DEV_OWNER === "1" && env.BOAT_API_KEY) return { token: env.BOAT_API_KEY, owner: true };
+  if (env.DEV_OWNER === "1" && env.BOAT_API_KEY && isLocal(request)) return { token: env.BOAT_API_KEY, owner: true };
   return { err: [{ error: "unauthorized", message: "Sign in with boat first." }, 401] };
 }
 
@@ -123,8 +130,11 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 
 // --- search + read, with per-visitor daily caps (D1 table caps) ---------------------------------
 const CAPS: Record<string, number> = { search: 50, read: 30 };
+const GLOBAL_CAPS: Record<string, number> = { search: 2000, read: 1000 };
 async function ipHashOf(request: Request, env: Env) {
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  // An IPv6 visitor gets a whole /64, so count per /64: rotating addresses inside it must not reset the cap.
+  let ip = request.headers.get("cf-connecting-ip") || "unknown";
+  if (ip.includes(":")) ip = ip.split(":").slice(0, 4).join(":") + "::/64";
   return (await sha256((env.IP_SALT || "tablins") + ip)).slice(0, 32);
 }
 // Counts the call BEFORE it runs (a failed upstream call can still cost us, so it still counts).
@@ -135,7 +145,10 @@ async function capHit(env: Env, ip: string, kind: string): Promise<{ ok: boolean
   await env.DB.prepare("INSERT INTO caps (ip, day, kind, n) VALUES (?, ?, ?, 1) ON CONFLICT(ip, day, kind) DO UPDATE SET n = n + 1").bind(ip, day, kind).run();
   const r = await env.DB.prepare("SELECT n FROM caps WHERE ip = ? AND day = ? AND kind = ?").bind(ip, day, kind).first<{ n: number }>();
   const used = r?.n || 0;
-  return { ok: used <= cap, used, cap };
+  // A ceiling for everyone together, so many visitors (or a botnet) cannot run up the bill.
+  await env.DB.prepare("INSERT INTO caps (ip, day, kind, n) VALUES ('all', ?, ?, 1) ON CONFLICT(ip, day, kind) DO UPDATE SET n = n + 1").bind(day, kind).run();
+  const all = (await env.DB.prepare("SELECT n FROM caps WHERE ip = 'all' AND day = ? AND kind = ?").bind(day, kind).first<{ n: number }>())?.n || 0;
+  return { ok: used <= cap && all <= GLOBAL_CAPS[kind]!, used, cap };
 }
 const capped = (kind: string, c: { cap: number }, h: Record<string, string>) =>
   json({ error: "daily_cap", message: `Daily limit reached: ${c.cap} ${kind === "search" ? "searches" : "page reads"} per visitor per day. Try again tomorrow.`, cap: c.cap }, 429, { ...h, "retry-after": "86400" });
@@ -242,6 +255,31 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
   return json({ access_token: d.access_token, refresh_token: d.refresh_token || null, expires_in: d.expires_in || 3600, scope: d.scope || "" }, 200, h);
 }
 
+// --- GitHub App sign-in (user-to-server). The browser keeps the tokens; this only adds the client secret GitHub requires. ---
+async function handleGithubToken(request: Request, env: Env, h: Record<string, string>) {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return json({ error: "not_configured", message: "GitHub is not switched on yet." }, 503, h);
+  let b: any;
+  try { b = await request.json(); } catch { return json({ error: "bad_request" }, 400, h); }
+  const str = (v: unknown, min: number, max: number) => typeof v === "string" && v.length >= min && v.length <= max ? v : null;
+  // Sign-out: revoke the whole grant (all of this user's tokens for the app). Best effort.
+  const revoke = str(b?.revoke, 8, 512);
+  if (revoke) {
+    await withTimeout(fetch(`https://api.github.com/applications/${env.GITHUB_CLIENT_ID}/grant`, { method: "DELETE", headers: { authorization: "Basic " + btoa(env.GITHUB_CLIENT_ID + ":" + env.GITHUB_CLIENT_SECRET), accept: "application/vnd.github+json", "user-agent": "tablins", "content-type": "application/json" }, body: JSON.stringify({ access_token: revoke }) }), BOAT_TIMEOUT_MS).catch(() => {});
+    return json({ ok: true }, 200, h);
+  }
+  const refresh = str(b?.refresh_token, 8, 512), code = str(b?.code, 4, 512), verifier = str(b?.verifier, 43, 128);
+  if (!refresh && !code) return json({ error: "bad_request" }, 400, h);
+  const form = new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET });
+  if (refresh) { form.set("grant_type", "refresh_token"); form.set("refresh_token", refresh); }
+  else { form.set("code", code!); form.set("redirect_uri", originOf(request) + "/auth/callback"); if (verifier) form.set("code_verifier", verifier); }
+  let res: Response;
+  try { res = await withTimeout(fetch("https://github.com/login/oauth/access_token", { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", "user-agent": "tablins" }, body: form }), BOAT_TIMEOUT_MS); } catch { return json({ error: "github_timeout", message: "GitHub did not answer in time." }, 504, h); }
+  const d: any = await res.json().catch(() => null);
+  // GitHub answers 200 with {error} for a bad code or refresh token.
+  if (!res.ok || !d?.access_token) return json({ error: d?.error || "token_failed", message: d?.error_description || "GitHub refused the sign-in." }, 400, h);
+  return json({ access_token: d.access_token, expires_in: d.expires_in || 28800, refresh_token: d.refresh_token || null, refresh_token_expires_in: d.refresh_token_expires_in || null }, 200, h);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const h = corsHeaders(request, env);
@@ -251,9 +289,10 @@ export default {
     const post = request.method === "POST";
     if (p === "/api/health") return json({ ok: true }, 200, h);
     if (p === "/api/config") {
-      return json({ clientId: env.BOAT_CLIENT_ID || "", authorizeUrl: env.BOAT_AUTHORIZE_URL, scopes: SCOPES, issuer: ISSUER, ownerDev: env.DEV_OWNER === "1" && !!env.BOAT_API_KEY, devModel: env.DEV_MODEL === "1", label: env.LABEL || "tablins" }, 200, h);
+      return json({ clientId: env.BOAT_CLIENT_ID || "", authorizeUrl: env.BOAT_AUTHORIZE_URL, scopes: SCOPES, issuer: ISSUER, ownerDev: env.DEV_OWNER === "1" && !!env.BOAT_API_KEY && isLocal(request), devModel: env.DEV_MODEL === "1", label: env.LABEL || "tablins", github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.GITHUB_APP_SLUG ? { clientId: env.GITHUB_CLIENT_ID, slug: env.GITHUB_APP_SLUG } : null }, 200, h);
     }
     if (p === "/api/token") return post ? handleToken(request, env, h) : json({ error: "method" }, 405, h);
+    if (p === "/api/github/token") return post ? handleGithubToken(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/waitlist") return post ? waitlist(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/search") return post ? search(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/read") return post ? readPage(request, env, h) : json({ error: "method" }, 405, h);

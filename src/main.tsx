@@ -7,6 +7,7 @@ import { saveSecret } from "./keys";
 import { listCreds } from "./keys";
 import { reconcileModel } from "./model";
 import { probe } from "./probe";
+import { restoreGithub } from "./github";
 import { isStaleChunk, offerReload } from "./stale";
 import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
 import { BOT_DEFS } from "./bots";
@@ -22,6 +23,7 @@ async function init() {
   await load();
   await loadConfig();
   await restoreBoat();
+  await restoreGithub().catch(() => {});
   set({ creds: await listCreds().catch(() => ({})) });
   reconcileModel();
   void preferFreeIfNeeded();

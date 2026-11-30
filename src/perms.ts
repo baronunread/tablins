@@ -6,8 +6,15 @@ type Waiter = { resolve: () => void; reject: (e: Error) => void; bot: string; it
 const waiters = new Map<string, Waiter>();
 export class Denied extends Error {}
 
-export async function gate(bot: string, perm: PermType, title: string, detail: string, opts: { background?: boolean } = {}): Promise<void> {
-  const mode = get().settings.perms[perm];
+// Bots that read text written by someone else during this task (prompt injection could be in it).
+const tainted = new Set<string>();
+export const taint = (bot: string) => { tainted.add(bot); };
+export const untaint = (bot: string) => { tainted.delete(bot); };
+export const isTainted = (bot: string) => tainted.has(bot);
+
+export async function gate(bot: string, perm: PermType, title: string, detail: string, opts: { background?: boolean; forceAsk?: boolean } = {}): Promise<void> {
+  const set0 = get().settings.perms[perm];
+  const mode = opts.forceAsk && set0 === "allow" ? "ask" : set0;
   if (opts.background && perm !== "web" && perm !== "files") throw new Denied(`Blocked: a background run is read-only (${PERM_LABELS[perm].label}).`);
   if (mode === "allow") return;
   if (mode === "block") throw new Denied(`Blocked by the user's rules: ${PERM_LABELS[perm].label} is off. Do not retry; tell the user what you could not do.`);

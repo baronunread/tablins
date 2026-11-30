@@ -4,7 +4,7 @@ import { kvGet, kvSet } from "./db";
 import type { ProviderId } from "./providers";
 export type { ProviderId };
 
-export type PermType = "files" | "shell" | "web" | "browser" | "bots" | "schedule" | "vm.create" | "vm.delete" | "vm.public";
+export type PermType = "files" | "shell" | "web" | "browser" | "bots" | "schedule" | "vm.create" | "vm.delete" | "vm.public" | "github";
 export type PermMode = "allow" | "ask" | "block";
 export const PERM_LABELS: Record<PermType, { label: string; hint: string }> = {
   files: { label: "Edit files", hint: "Write notes and files in this tab's Linux" },
@@ -16,9 +16,10 @@ export const PERM_LABELS: Record<PermType, { label: string; hint: string }> = {
   "vm.create": { label: "Start or copy a computer", hint: "Each small boat VM costs about $0.018/h" },
   "vm.delete": { label: "Delete a computer", hint: "Its files are gone" },
   "vm.public": { label: "Publish a public link", hint: "Anyone on the internet can open it" },
+  github: { label: "Push code and open pull requests", hint: "On your GitHub, as you, in the repos you granted" },
 };
 export const DEFAULT_PERMS: Record<PermType, PermMode> = {
-  files: "allow", shell: "allow", web: "allow", browser: "allow", bots: "allow", schedule: "ask", "vm.create": "ask", "vm.delete": "ask", "vm.public": "ask",
+  files: "allow", shell: "allow", web: "allow", browser: "allow", bots: "allow", schedule: "ask", "vm.create": "ask", "vm.delete": "ask", "vm.public": "ask", github: "ask",
 };
 
 export type Step = { id: string; label: string; state: "run" | "ok" | "fail" | "stopped"; at: number };
@@ -35,6 +36,7 @@ export type FeedItem = { id: string; at: number; bot: string } & (
   | { kind: "handoff"; from: string; to: string; task: string }
   | { kind: "note"; text: string }
   | { kind: "thought"; text: string; ms: number } // the reasoning of one model turn, folded once it is done
+  | { kind: "pr"; repo: string; number: number; title: string; url: string; branch: string; base: string } // a pull request a bot opened
   | { kind: "signin"; done?: boolean } // done: the bot was told to carry on after you signed in // a Sign in with boat button in the chat, when a bot needs a computer and you are signed out
 );
 export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
@@ -54,7 +56,8 @@ export type State = {
   spend: Record<string, Spend>;
   settings: Settings;
   auth: { mode: "none" | "owner" | "boat"; token: string | null; since: number; expires?: number };
-  config: { issuer: string; clientId: string; authorizeUrl: string; scopes: string; ownerDev: boolean; devModel: boolean; label: string } | null;
+  config: { issuer: string; clientId: string; authorizeUrl: string; scopes: string; ownerDev: boolean; devModel: boolean; label: string; github?: { clientId: string; slug: string } | null } | null;
+  github: { login: string } | null; // connected GitHub account; the tokens stay in keys.ts
   creds: Creds; // which providers are connected, and how; the secrets stay in keys.ts
   selected: string;
   onboarded: boolean;
@@ -73,6 +76,7 @@ const initial = (): State => ({
   spend: Object.fromEntries(BOTS.map((b) => [b, { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 }])),
   settings: { perms: { ...DEFAULT_PERMS }, idleSleepSec: 300, model: null, notified: false },
   auth: { mode: "none", token: null, since: 0 },
+  github: null,
   config: null,
   creds: {},
   selected: "Chief of Staff",
@@ -176,6 +180,6 @@ export async function resetAll() {
   const { kvClear } = await import("./db");
   await kvClear();
   // Credentials live outside the history, so a connected user stays connected and keeps the chosen model.
-  state = { ...initial(), ready: true, config: state.config, auth: state.auth, creds: state.creds, settings: { ...initial().settings, model: state.settings.model } };
+  state = { ...initial(), ready: true, config: state.config, auth: state.auth, github: state.github, creds: state.creds, settings: { ...initial().settings, model: state.settings.model } };
   subs.forEach((f) => f());
 }

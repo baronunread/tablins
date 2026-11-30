@@ -4,7 +4,7 @@
 //  - desktop URLs and tokens live in memory only (never in history, never in tool text the model sees);
 //  - every create / fork / delete / public link goes through gate() first.
 import { boatApi, boatError, sleep, type R } from "./boatapi";
-import { gate } from "./perms";
+import { gate, isTainted, untaint } from "./perms";
 import { ensureBoat } from "./auth";
 import { get, set, pushFeed, patchFeed, upsertVm, setStatus, today, type VmRec } from "./store";
 
@@ -236,7 +236,12 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const cmd = String(a.command ?? "");
       if (!cmd) return fail("command is required");
       const browser = /agent-browser/.test(cmd);
-      await gate(bot, browser ? "browser" : "shell", browser ? "wants to use the browser" : "wants to run a command", cmd.slice(0, 160), { background });
+      // Every command passes the shell gate (the model writes the text, so "agent-browser" in it must not switch gates); a
+      // browser command also passes the browser gate. After reading outside content, the first command asks either way.
+      const risky = isTainted(bot);
+      await gate(bot, "shell", risky ? "wants to run a command after reading outside content" : "wants to run a command", cmd.slice(0, 160), { background, forceAsk: risky });
+      if (risky) untaint(bot);
+      if (browser) await gate(bot, "browser", "wants to use the browser", cmd.slice(0, 160), { background });
       await wake(v, signal);
       setStatus(bot, { state: "working", line: browser ? "Using the browser…" : "Running a command…" });
       const sec = Math.min(Math.max(Number(a.timeoutSec) || 60, 1), 300);
@@ -336,7 +341,8 @@ async function forkStyles(bot: string, a: any, signal: AbortSignal | undefined, 
   await Promise.all(made.map(async (m) => {
     if (!m.id || m.err) return;
     await boatApi("commands", { id: m.id, command: SERVE(port), timeoutSeconds: 30 });
-    const h = await boatApi("host", { id: m.id, port, public: true, title: `${m.name} style` });
+    // Private (token-gated) links: the previews show in the chat, and only the pick may later be published with host {public}.
+    const h = await boatApi("host", { id: m.id, port, public: false, title: `${m.name} style` });
     if (h.data?.url) ok.push({ name: m.name, vmId: m.id, url: h.data.url });
   }));
   ok.sort((x, y) => used.indexOf(x.name) - used.indexOf(y.name));

@@ -9,10 +9,11 @@ import { disconnectProvider, resetConversations, selectModel } from "../runtime"
 import { PROVIDERS, findModel, modelGroups, priceLabel, shortName, type ProviderId } from "../providers";
 import { askNotifications } from "../perms";
 import { signOut } from "../auth";
+import { connectGithub, disconnectGithub } from "../github";
 import { BoatMark, BoatSignIn, ConfirmBtn, Pick, type SectionId } from "./controls";
 import { ProviderConnect, useProviderStatus } from "./connect";
 import { applyTheme, theme } from "./theme";
-import { Back, Check, ChevronDown, IcEnv, IcModels, IcShield, IcSliders } from "./icons";
+import { Back, Check, ChevronDown, External, GitHubMark, IcEnv, IcModels, IcShield, IcSliders } from "./icons";
 
 const usd = (n: number) => "$" + (n < 0.1 ? n.toFixed(3) : n.toFixed(2));
 export const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
@@ -151,6 +152,43 @@ export function BoatCard() {
     </Card>
   );
 }
+// GitHub: the tablins GitHub App, acting as you, only in the repos you pick. Tokens stay in this browser (github.ts).
+function GitHubCard() {
+  const gh = useStore((s) => s.github);
+  const cfg = useStore((s) => s.config?.github);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const go = (mode: "authorize" | "install") => {
+    setErr(""); setBusy(true);
+    // Open the window inside the click (popup blockers), then point it at GitHub once the PKCE values are ready.
+    const w = window.open("about:blank", "github-signin", "popup=yes,width=1000,height=760");
+    void connectGithub(mode, setErr, w).finally(() => setBusy(false));
+  };
+  return (
+    <Card title="Code">
+      <Row stack title={<span className="boatname"><GitHubMark />GitHub</span>} desc="Bots clone your repos, push a branch and open a pull request, as you. Only in the repos you pick; you approve every push and pull request.">
+        {!cfg && <small className="mut">Not switched on for this site yet</small>}
+        {cfg && !gh && <div className="fld" style={{ alignItems: "center" }}>
+          <button className="btn pri" disabled={busy} onClick={() => go("install")}>{busy ? "Waiting for GitHub…" : "Connect GitHub"}</button>
+          <button className="linkbtn" disabled={busy} onClick={() => go("authorize")}>Already installed? Sign in</button>
+        </div>}
+        {gh && <div className="pstat"><Dot on />Connected as @{gh.login}</div>}
+        {err && <div className="err" role="alert">{err}</div>}
+      </Row>
+      {gh && cfg && (
+        <>
+          <Row title="Repositories" desc="Add or remove the repos bots can see, on GitHub.">
+            <a className="btn sm" href={`https://github.com/apps/${cfg.slug}/installations/new`} target="_blank" rel="noopener noreferrer">Choose repos <External /></a>
+          </Row>
+          <Row title="Your GitHub account" desc="Disconnecting deletes the login from this browser and revokes it on GitHub.">
+            <ConfirmBtn label="Disconnect" confirm="Disconnect GitHub?" onConfirm={() => disconnectGithub()} />
+          </Row>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function Environments() {
   const linux = useStore((s) => s.linux.state);
   return (
@@ -159,6 +197,7 @@ function Environments() {
         <Row title={<span className="pstat tight"><Dot on={linux === "on"} />Linux in this page · {LINUX[linux]}</span>} desc="Where bots keep their files and run commands. It starts when needed and is saved in this browser." />
       </Card>
       <BoatCard />
+      <GitHubCard />
     </>
   );
 }

@@ -9,7 +9,7 @@ import { UI } from "../jr";
 import { Face } from "./face";
 import { BoatSignIn } from "./controls";
 import { IconBtn } from "./ibtn";
-import { Arrow, Check, Chevron, Cross, Expand, External, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
+import { Arrow, Check, Chevron, Cross, Expand, External, GitHubMark, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
@@ -80,6 +80,20 @@ function popOut(vmId: string, url: string, title: string) {
   poppedOut.add(vmId);
   void title;
 }
+
+/** A pull request a bot opened on your GitHub. */
+function PrCard({ item }: { item: Extract<FeedItem, { kind: "pr" }> }) {
+  return (
+    <div className="link pr">
+      <span className="prico"><GitHubMark /></span>
+      <div className="m"><span className="u" title={item.title}>{item.title}</span><small>{item.repo}#{item.number} · {item.branch} → {item.base} · pull request</small></div>
+      <span className="r"><a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open <External /></a></span>
+    </div>
+  );
+}
+
+// Kinds that always ask: one click must never stop the guard for every later request (and every prompt injection).
+const NEVER_ALWAYS = new Set(["vm.public", "vm.delete", "github"]);
 
 function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "computer" }>; latest: boolean }) {
   const vm = useStore((s) => s.vms.find((v) => v.id === item.vmId));
@@ -210,7 +224,7 @@ function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
       {pending && (
         <div className="acts">
           <button className="btn pri sm" onClick={() => decide(item.bot, item.id, "allow")}>Allow</button>
-          <button className="btn sm" onClick={() => decide(item.bot, item.id, "always")} title="Stop asking for this kind of request">Always allow</button>
+          {!NEVER_ALWAYS.has(item.perm) && <button className="btn sm" onClick={() => decide(item.bot, item.id, "always")} title="Stop asking for this kind of request">Always allow</button>}
           <button className="btn sm quiet" onClick={() => decide(item.bot, item.id, "deny")}>Not now</button>
         </div>
       )}
@@ -281,6 +295,7 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
           {item.kind === "approval" && <Approval item={item} />}
           {item.kind === "computer" && <ComputerCard item={item} latest={latestComputer === item.id} />}
           {item.kind === "link" && <LinkCard item={item} bot={item.bot} />}
+          {item.kind === "pr" && <PrCard item={item} />}
           {item.kind === "image" && <div className="shotc"><img className="shot" src={item.dataUrl} alt="Screenshot from the computer's Chrome" /><div className="cap">{item.caption}</div></div>}
           {item.kind === "forks" && <Forks item={item} />}
           {item.kind === "ui" && <UI spec={item.spec} onAction={(n, p) => void onUiAction(item.bot, n, p)} />}
