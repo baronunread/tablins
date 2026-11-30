@@ -168,11 +168,11 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
     name: "computer",
     label: "Computer",
     description:
-      "Your own Linux computer (a boat VM) with Chrome. Actions: create; exec {command, target?, timeoutSec?}; desktop (show its live screen in the chat); host {port, public, title} (a link anyone can open when public); read_image {path} (show a PNG from the computer); limits; stop; resume; delete {target}; fork_styles {styles:[names], port} (stop it, copy it once per style within the account limit, and publish each copy); handover {reason, url?} (when a site needs the user to sign in, solve a captcha or pay: opens url on your desktop, gives the user the desktop and waits until they press done). Never invent ids or URLs: say 'main' or a style name as target.",
+      "Your own Linux computer (a boat VM) with Chrome. Actions: create; exec {command, target?, timeoutSec?} (never start servers with exec); serve {dir, port} (serve a folder of static files in the background: use this for sites); desktop (show its live screen in the chat); host {port, public, title} (a link anyone can open when public); read_image {path} (show a PNG from the computer); limits; stop; resume; delete {target}; fork_styles {styles:[names], port} (stop it, copy it once per style within the account limit, and publish each copy); handover {reason, url?} (when a site needs the user to sign in, solve a captcha or pay: opens url on your desktop, gives the user the desktop and waits until they press done). Never invent ids or URLs: say 'main' or a style name as target.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["create", "exec", "desktop", "host", "read_image", "limits", "stop", "resume", "delete", "fork_styles", "handover"] },
+        action: { type: "string", enum: ["create", "exec", "serve", "desktop", "host", "read_image", "limits", "stop", "resume", "delete", "fork_styles", "handover"] },
         reason: { type: "string" }, url: { type: "string" },
         command: { type: "string" }, target: { type: "string" }, timeoutSec: { type: "number" },
         port: { type: "number" }, public: { type: "boolean" }, title: { type: "string" }, path: { type: "string" },
@@ -189,12 +189,15 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
 
 /** Commands that start a long-running web server (and are not already backgrounded). */
 export function serverCommand(cmd: string): boolean {
-  if (/(^|[;&|]\s*)(nohup|setsid)\b|&\s*$|\bdisown\b/.test(cmd.trim())) return false;
+  // Already detached only when it is nohup/setsid/disown AND its output goes to a file: a bare "cmd &" keeps the command's
+  // output open, and the command runner waits on it until the timeout.
+  const t = cmd.trim();
+  if (/(^|[;&|]\s*)(nohup|setsid)\b|\bdisown\b/.test(t) && />\s*\S/.test(t)) return false;
   return /\b(python3? -m http\.server|npx (-y )?(serve|http-server|vite)|http-server\b|serve (-s|-l|\.)|npm (run )?(dev|start|serve|preview)\b|bun (run )?(dev|start)\b|vite( |$)|node \S*(server|app|index)\.m?js\b|php -S)/.test(cmd);
 }
 /** Run a server command detached, wait a moment, and print the start of its log. */
 export function backgrounded(cmd: string): string {
-  const q = cmd.replace(/'/g, "'\\''");
+  const q = cmd.trim().replace(/\s*&\s*$/, "").replace(/'/g, "'\\''"); // the wrapper backgrounds it
   // setsid puts it in its own session, so it outlives the command runner's process group; nohup where setsid is missing.
   const run = "sh -c '" + q + "' > /tmp/server.log 2>&1 < /dev/null";
   return "if command -v setsid >/dev/null 2>&1; then setsid -f " + run + "; else nohup " + run + " & fi; sleep 3; echo \"started in the background (log: /tmp/server.log)\"; tail -n 5 /tmp/server.log";
@@ -266,6 +269,21 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const last = [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "computer");
       if (!last || (last.kind === "computer" && last.vmId !== v.id)) pushFeed(bot, { kind: "computer", vmId: v.id });
       return text("The live desktop is showing in the chat. The user can watch it and expand it.");
+    }
+    case "serve": {
+      // One step for the common case: serve a folder of static files on a port, in the background, on all addresses.
+      const v = need(a.target);
+      const port = Math.min(Math.max(Number(a.port) || 3000, 1024), 65535);
+      const dir = String(a.dir || "~/site").replace(/[^\w~./-]/g, "");
+      await gate(bot, "shell", "wants to serve a folder", `${dir} on port ${port}`, { background });
+      await wake(v, signal);
+      setStatus(bot, { state: "working", line: "Starting the web server…" });
+      const r = await boatApi("commands", { id: v.id, command: `mkdir -p ${dir} && cd ${dir} && (fuser -k ${port}/tcp >/dev/null 2>&1; true) && setsid -f python3 -m http.server ${port} --bind 0.0.0.0 >/tmp/serve-${port}.log 2>&1 < /dev/null; sleep 1; curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:${port}/`, timeoutSeconds: 30 });
+      touch(v.id);
+      const code = String(r.data?.stdout ?? "").trim();
+      if (r.status !== 200 || !/^[23]\d\d$/.test(code)) return fail(`The server did not answer on port ${port} (${code || boatError(r)}). Check that ${dir} exists and has an index.html.`);
+      sitePort.set(v.id, port);
+      return text(`Serving ${dir} on port ${port}. Next: computer host {port: ${port}, public: true, title}.`);
     }
     case "host": {
       const v = need(a.target);
