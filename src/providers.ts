@@ -49,7 +49,15 @@ export function pickModels(id: ProviderId): Model<Api>[] {
   return picked.length ? picked : all.slice(0, 4);
 }
 export const defaultModel = (id: ProviderId) => pickModels(id)[0]?.id ?? chatModels(id)[0]?.id ?? "";
-export const findModel = (provider: string, id: string) => models.getModel(provider, id) as Model<Api> | undefined;
+// OpenRouter serves its Claude models over Anthropic's Messages API, and its CORS preflight rejects the Anthropic
+// headers (anthropic-version, anthropic-dangerous-direct-browser-access), so from a page those calls fail.
+// OpenRouter speaks the OpenAI chat format for every model, so send Claude that way too.
+const OPENROUTER_V1 = "https://openrouter.ai/api/v1";
+function forBrowser(m: Model<Api> | undefined): Model<Api> | undefined {
+  if (!m || m.provider !== "openrouter" || m.api !== "anthropic-messages") return m;
+  return { ...m, api: "openai-completions", baseUrl: OPENROUTER_V1, compat: { thinkingFormat: "openrouter", supportsStrictMode: true } } as unknown as Model<Api>;
+}
+export const findModel = (provider: string, id: string) => forBrowser(models.getModel(provider, id) as Model<Api> | undefined);
 
 /** "$2 / $10 per 1M tokens", or "" when unknown. */
 export function priceLabel(m: Model<Api>): string {
