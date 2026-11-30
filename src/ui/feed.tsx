@@ -1,23 +1,21 @@
 // Chat items: text (Streamdown), approval cards, the live computer, link cards, screenshots, style copies, generated UI.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Facehash } from "facehash";
-import { get, useStore, type FeedItem, PERM_LABELS, botVmUsd } from "../store";
+import { get, useStore, statusOf, isActive, type FeedItem, type Step, botVmUsd } from "../store";
 import { decide } from "../perms";
 import { freshDesktop, pickStyle, sleepVm, wake, touch } from "../computer";
 import { submit } from "../runtime";
 import { UI } from "../jr";
-
-export const FACE_COLORS = ["#2a9d8f", "#e9a23b", "#e76f51", "#6c63ff", "#2b8fd6", "#c2548a"];
-const SEED: Record<string, string> = { Scout: "Scout 2" };
-export const Face = ({ name, size = 32 }: { name: string; size?: number }) => (
-  <Facehash name={SEED[name] ?? name} size={size} interactive={false} intensity3d="none" showInitial={false} variant="solid" colors={FACE_COLORS} className="face" style={{ borderRadius: Math.round(size / 4), flex: "none" }} />
-);
+import { Face } from "./face";
+import { IconBtn } from "./ibtn";
+import { Arrow, Check, Chevron, Cross, Expand, External, Moon, Shrink } from "./icons";
+export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
 // own, so the frame must be `credentialless`. React 19 has no prop for it, so the element is made by hand.
-function Frame({ src, sandbox, allow, title }: { src: string; sandbox?: string; allow?: string; title: string }) {
+function Frame({ src, sandbox, allow, title, onLoad }: { src: string; sandbox?: string; allow?: string; title: string; onLoad?: () => void }) {
   const host = useRef<HTMLSpanElement>(null);
+  const cb = useRef(onLoad); cb.current = onLoad;
   useLayoutEffect(() => {
     const f = document.createElement("iframe");
     f.setAttribute("credentialless", "");
@@ -25,6 +23,7 @@ function Frame({ src, sandbox, allow, title }: { src: string; sandbox?: string; 
     if (allow) f.setAttribute("allow", allow);
     f.setAttribute("referrerpolicy", "no-referrer");
     f.title = title;
+    f.addEventListener("load", () => cb.current?.());
     f.src = src;
     host.current!.replaceChildren(f);
     return () => { f.remove(); };
@@ -65,6 +64,12 @@ const useVisible = () => {
 };
 const dark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
 
+const fmtT = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const usdf = (n: number) => "$" + n.toFixed(3);
+
+// The computer. Booting is shown as it happens: a skeleton desktop with the real stages and elapsed time inside a framed
+// window, then the live desktop fades in over it when its page has loaded.
+const STAGES = ["Starting the computer", "Opening a browser", "Ready"];
 function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "computer" }>; latest: boolean }) {
   const vm = useStore((s) => s.vms.find((v) => v.id === item.vmId));
   const usd = useStore((s) => (vm ? botVmUsd(s, vm.bot) : 0));
@@ -73,35 +78,69 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const [big, setBig] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [out, setOut] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const t0 = useRef(Date.now() - item.at < 180000 ? item.at : Date.now());
+  const doneAt = useRef<number | null>(null);
   const running = vm?.state === "running";
   const live = latest && open && visible && running;
   useEffect(() => {
-    if (!live) { setUrl(null); return; }
+    if (!live) { setUrl(null); setLoaded(false); setReady(false); setOut(false); return; }
     let dead = false;
     setErr("");
     void freshDesktop(item.vmId, dark() ? "dark" : "light").then((u) => { if (!dead) { if (u) setUrl(u); else setErr("The desktop is not available right now."); } }).catch((e) => !dead && setErr(String(e?.message ?? e)));
     const keep = setInterval(() => touch(item.vmId), 20000);
-    return () => { dead = true; clearInterval(keep); setUrl(null); };
-  }, [live, item.vmId]);
-  if (!vm) return <div className="card"><div className="cardh"><span className="livetag off">gone</span><span className="t">This computer no longer exists.</span></div></div>;
-  const state = vm.state === "deleting" ? "deleted" : running ? (url ? "live" : "starting") : vm.state === "starting" ? "starting" : "asleep";
+    return () => { dead = true; clearInterval(keep); setUrl(null); setLoaded(false); setReady(false); setOut(false); };
+  }, [live, item.vmId, tries]);
+  // The page of the desktop loads before its picture does; give the stream a moment before the cover fades.
+  useEffect(() => { if (!loaded) return; const t = setTimeout(() => { doneAt.current ??= Date.now(); setReady(true); }, 2200); return () => clearTimeout(t); }, [loaded]);
+  useEffect(() => { if (!ready) return; const t = setTimeout(() => setOut(true), 550); return () => clearTimeout(t); }, [ready]);
+  const booting = !!vm && vm.state !== "asleep" && vm.state !== "deleting" && latest && !err && visible && !ready;
+  useEffect(() => { if (!booting) return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [booting]);
+  if (!vm) return <div className="cc"><div className="cc-bar"><div className="m"><b>This computer no longer exists</b></div></div></div>;
+  const deleted = vm.state === "deleting";
+  const stage = vm.state === "starting" ? 0 : ready ? 2 : 1;
+  const elapsed = fmtT((doneAt.current ?? now) - t0.current);
+  const title = `${vm.bot}'s computer${vm.label !== "main" ? ` · ${vm.label}` : ""}`;
+  const meta = deleted ? "Deleted" : vm.state === "asleep" ? <>Asleep · <span className="tn">{usdf(usd)}</span> so far</> :
+    booting ? <>{STAGES[stage]} · <span className="tn">{elapsed}</span></> :
+    <>Running · small · <span className="tn">$0.018/h</span> · <span className="tn">{usdf(usd)}</span> so far</>;
+  let cover: React.ReactNode = null;
+  if (deleted) cover = <div className="msg2">This computer was deleted.</div>;
+  else if (vm.state === "asleep") cover = <div className="msg2">Asleep. It wakes in a few seconds.<button className="btn sm" onClick={() => { setOpen(true); void wake(vm); }}>Wake it</button></div>;
+  else if (!latest) cover = <div className="msg2">The current desktop is further down.</div>;
+  else if (!visible) cover = <div className="msg2">Paused while this tab is hidden.</div>;
+  else if (err) cover = <div className="msg2">{err}<button className="btn sm" onClick={() => setTries(tries + 1)}>Try again</button></div>;
+  const stages = (
+    <ol className="stages" aria-live="polite">
+      {STAGES.map((l, i) => (
+        <li key={l} data-s={i < stage || (i === 2 && ready) ? "done" : i === stage ? "now" : "todo"}>
+          <span className="mk">{(i < stage || (i === 2 && ready)) && <Check />}</span>{l}
+        </li>
+      ))}
+    </ol>
+  );
   return (
-    <div className={"card" + (big ? " wide" : "")}>
-      <div className="cardh">
-        <span className={"livetag" + (state === "live" ? "" : " off")}>{state}</span>
-        <span className="t">{vm.bot}'s computer{vm.label !== "main" ? ` · ${vm.label}` : ""} · boat small · $0.018/h · ${usd.toFixed(3)} so far</span>
+    <div className={"cc" + (big ? " wide" : "")}>
+      <div className="cc-bar">
+        <Face name={vm.bot} size={28} />
+        <div className="m"><b>{title}</b><span>{meta}</span></div>
         <span className="r">
-          {live && <button className="btn sm" onClick={() => setBig(!big)} aria-pressed={big}>{big ? "Shrink" : "Expand"}</button>}
-          {running ? <button className="btn sm" onClick={() => void sleepVm(vm.id)}>Sleep</button> : vm.state === "asleep" ? <button className="btn sm" onClick={() => { setOpen(true); void wake(vm); }}>Wake</button> : null}
+          {live && <IconBtn label={big ? "Shrink" : "Expand"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>}
+          {running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}
         </span>
       </div>
-      <div className={"screen" + (big ? " big" : "")}>
-        {url ? <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" /> :
-          err ? <span>{err}</span> :
-          !latest ? <span>Desktop closed. Scroll down for the current one.</span> :
-          running && live ? <span>Connecting to the desktop…</span> :
-          running ? <span>Paused while this tab is hidden.</span> :
-          vm.state === "starting" ? <span>Starting…</span> : <span>Asleep. Wake it to watch.</span>}
+      <div className="cc-screen">
+        {url && <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" onLoad={() => setLoaded(true)} />}
+        <div className={"boot" + (out && !cover ? " out" : "")}>
+          <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
+          <span className="dock"><i /><i /><i /><i /></span><span className="shimmer" />
+          {cover ?? stages}
+          {!cover && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
+        </div>
       </div>
     </div>
   );
@@ -110,17 +149,20 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
 function LinkCard({ item, bot }: { item: Extract<FeedItem, { kind: "link" }>; bot: string }) {
   const vm = useStore((s) => s.vms.find((v) => v.id === item.vmId));
   const hasForks = useStore((s) => (s.feeds[bot] ?? []).some((i) => i.kind === "forks"));
+  const chiefBusy = useStore((s) => isActive(statusOf(s, "Chief of Staff")));
+  const [tried, setTried] = useState(false);
+  useEffect(() => { if (tried && !chiefBusy && !hasForks) { const t = setTimeout(() => setTried(false), 1500); return () => clearTimeout(t); } }, [tried, chiefBusy, hasForks]);
   const host = item.url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "");
   const gone = !vm || vm.state === "deleting";
   const asleep = gone || vm.state === "asleep";
   return (
     <div className="link">
       <span className="thumb">{!asleep && <FramePreviewBox url={item.url} title={item.title} />}</span>
-      <div className="m"><span className="u" title={host}>{host}</span><small>{gone ? "Deleted. This link no longer works." : asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · live from ${bot}'s computer · public`}</small></div>
+      <div className="m"><span className="u" title={host}>{host}</span><small>{gone ? "Deleted. This link no longer works." : asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · from ${bot}'s computer · public`}</small></div>
       <span className="r">
         {!gone && asleep && vm && <button className="btn sm" onClick={() => void wake(vm)}>Wake</button>}
-        {!gone && <a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>}
-        {!gone && bot === "Builder" && !hasForks && vm && vm.label === "main" && <button className="btn sm" onClick={() => submit("Chief of Staff", "Try styles: show me a couple of other looks for the bakery site.")}>Try styles</button>}
+        {!gone && <a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open <External /></a>}
+        {!gone && bot === "Builder" && !hasForks && vm && vm.label === "main" && <button className="btn sm" disabled={tried || chiefBusy} onClick={() => { setTried(true); submit("Chief of Staff", "Try styles: show me a couple of other looks for the bakery site."); }}>{tried ? "Trying styles…" : "Try styles"}</button>}
       </span>
     </div>
   );
@@ -136,20 +178,42 @@ function FramePreviewBox({ url, title }: { url: string; title: string }) {
   return <span ref={host} style={{ display: "contents" }} />;
 }
 
+// One request component for every kind of ask (a computer, a public link, a copy, a command...).
+const RESULT = { allowed: "Allowed", denied: "Not now", expired: "Expired", cancelled: "Cancelled" } as const;
 function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
   const pending = item.status === "pending";
+  const code = item.perm === "shell" || item.perm === "browser" || item.perm === "files";
+  const old = /\?$/.test(item.title); // asks saved by an earlier version are whole questions
   return (
     <div className="ap" data-status={item.status} role={pending ? "group" : undefined} aria-label={pending ? "Needs your answer" : undefined}>
-      <div className="q">{item.title}</div>
-      <small>{item.detail}</small>
-      {pending ? (
+      <div className="q"><Face name={item.bot} size={20} /><span>{old ? item.title : <><b style={{ fontWeight: 600 }}>{item.bot}</b> {item.title}</>}{!pending && <> · {item.status === "allowed" && item.always ? "Always allowed" : RESULT[item.status as keyof typeof RESULT]}</>}</span></div>
+      {pending && <p className={"d" + (code ? " code" : "")} style={{ margin: "0 0 0 28px" }}>{item.detail}</p>}
+      {pending && (
         <div className="acts">
           <button className="btn pri sm" onClick={() => decide(item.bot, item.id, "allow")}>Allow</button>
-          <button className="btn sm" onClick={() => decide(item.bot, item.id, "always")} title={`Stop asking for: ${PERM_LABELS[item.perm].label}`}>Always allow</button>
-          <button className="btn sm bad" onClick={() => decide(item.bot, item.id, "deny")}>No</button>
+          <button className="btn sm" onClick={() => decide(item.bot, item.id, "always")} title="Stop asking for this kind of request">Always allow</button>
+          <button className="btn sm quiet" onClick={() => decide(item.bot, item.id, "deny")}>Not now</button>
         </div>
-      ) : <div className="res">{item.status === "allowed" ? (item.always ? "Allowed, and no longer asked." : "Allowed.") : "Denied."}</div>}
+      )}
     </div>
+  );
+}
+
+function Steps({ item }: { item: Extract<FeedItem, { kind: "steps" }> }) {
+  const items: Step[] = item.items ?? (item.text ?? "").split(" · ").filter(Boolean).map((t, i) => ({ id: String(i), label: t.replace(/ \(failed\)$/, ""), state: t.endsWith("(failed)") ? "fail" as const : "ok" as const, at: 0 }));
+  const run = items.find((x) => x.state === "run");
+  const bad = items.filter((x) => x.state === "fail").length;
+  const summary = run ? `${run.label}…` : `${items.length} step${items.length === 1 ? "" : "s"}${bad ? ` · ${bad} didn't work` : ""}`;
+  return (
+    <details className="steps">
+      <summary><Chevron /><span>{summary}</span></summary>
+      <ol>{items.map((x) => (
+        <li key={x.id} data-state={x.state}>
+          <span className="mk">{x.state === "ok" && <Check />}{x.state === "fail" && <Cross />}{x.state === "stopped" && <Cross />}</span>
+          <span>{x.label}{x.state === "fail" && <small> · didn't work</small>}{x.state === "stopped" && <small> · stopped</small>}</span>
+        </li>
+      ))}</ol>
+    </details>
   );
 }
 
@@ -164,12 +228,12 @@ function Forks({ item }: { item: Extract<FeedItem, { kind: "forks" }> }) {
           const asleep = !vm || vm.state !== "running";
           return (
             <div key={st.vmId} className={"fk" + (item.picked === st.name ? " sel" : "") + (gone ? " gone" : "")}>
-              {gone || asleep ? <div className="pv" style={{ display: "grid", placeItems: "center", color: "var(--faint)", fontSize: 12 }}>{gone ? "Deleted" : "Asleep"}</div> : <Scaled src={st.url} title={`${st.name} style preview`} rev={item.rev ?? 0} />}
+              {gone || asleep ? <div className="pv" style={{ display: "grid", placeItems: "center", color: "var(--faint)", fontSize: 12.5 }}>{gone ? "Deleted" : "Asleep"}</div> : <Scaled src={st.url} title={`${st.name} style preview`} rev={item.rev ?? 0} />}
               <div className="ft"><b>{st.name}</b>
                 <span className="r">
-                  {!gone && <a className="btn sm" href={st.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${st.name} in a new tab`}>Open ↗</a>}
+                  {!gone && <a className="btn sm quiet" href={st.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${st.name} in a new tab`}>Open <External /></a>}
                   {!item.picked && <button className="btn sm pri" onClick={() => void pickStyle(item.bot, item.id, st.name)}>Pick</button>}
-                  {item.picked === st.name && <span className="okline">Picked</span>}
+                  {item.picked === st.name && <span className="picked"><Check />Picked</span>}
                 </span>
               </div>
             </div>
@@ -185,17 +249,17 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
   switch (item.kind) {
     case "user": return <div className="you">{item.text}</div>;
     case "note": return <div className="note">{item.text}</div>;
-    case "handoff": return <div className="handoff"><Face name={item.from} size={16} />→<Face name={item.to} size={16} /><span><b>{item.from}</b> to <b>{item.to}</b>: {item.task.replace(/^[A-Z-]+: /, "")}</span></div>;
+    case "handoff": return <div className="handoff"><Face name={item.from} size={16} /><Arrow /><Face name={item.to} size={16} /><span className="hv"><b>{item.from}</b> to <b>{item.to}</b>: {item.task.replace(/^[A-Z-]+: /, "")}</span></div>;
     default: return (
       <div className="msg">
         {first ? <Face name={item.bot} size={24} /> : <span style={{ width: 24, flex: "none" }} />}
         <div className="body">
           {item.kind === "text" && <>{first && <div className="who">{item.bot}</div>}<div className="md"><Streamdown controls={false} linkSafety={{ enabled: false } as any} isAnimating={!!item.streaming} mode={item.streaming ? "streaming" : "static"}>{item.text}</Streamdown></div></>}
-          {item.kind === "steps" && <div className="steps">{item.text}</div>}
+          {item.kind === "steps" && <Steps item={item} />}
           {item.kind === "approval" && <Approval item={item} />}
           {item.kind === "computer" && <ComputerCard item={item} latest={latestComputer === item.id} />}
           {item.kind === "link" && <LinkCard item={item} bot={item.bot} />}
-          {item.kind === "image" && <div className="card"><img className="shot" src={item.dataUrl} alt="Screenshot from the computer's Chrome" /><div className="cardh" style={{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span className="t">{item.caption}</span></div></div>}
+          {item.kind === "image" && <div className="shotc"><img className="shot" src={item.dataUrl} alt="Screenshot from the computer's Chrome" /><div className="cap">{item.caption}</div></div>}
           {item.kind === "forks" && <Forks item={item} />}
           {item.kind === "ui" && <UI spec={item.spec} onAction={(n, p) => void onUiAction(item.bot, n, p)} />}
         </div>
@@ -204,34 +268,47 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
   }
 }
 
+// One click, one note: a repeat of the same line while it is being written (or already in the file) is ignored.
+const saving = new Set<string>();
 async function onUiAction(bot: string, name: string, p: any) {
   if (name !== "remember") return;
-  const { botTools } = await import("../vm");
-  const { pushFeed } = await import("../store");
-  const t: any = (botTools("team") as any).bash;
   const line = String(p?.what ?? "").replace(/'/g, "'\\''").slice(0, 300);
-  await t.execute("ui", { command: `echo '- ${line}' >> notes.md && wc -l notes.md` });
-  pushFeed(bot, { kind: "note", text: "Saved to team notes (~/bots/team/notes.md)." });
+  const key = bot + "|" + line;
+  if (saving.has(key)) return;
+  saving.add(key);
+  try {
+    const { botTools } = await import("../vm");
+    const { pushFeed } = await import("../store");
+    const t: any = (botTools("team") as any).bash;
+    await t.execute("ui", { command: `L='- ${line}'; grep -qxF -- "$L" notes.md 2>/dev/null || printf '%s\\n' "$L" >> notes.md; wc -l < notes.md` });
+    pushFeed(bot, { kind: "note", text: "Saved to team notes (~/bots/team/notes.md)." });
+  } finally { setTimeout(() => saving.delete(key), 4000); }
 }
 
+// A "pick one" line the bot wrote before the user picked is stale afterwards.
+const STALE = /\bpick (the one|one|a style)\b/i;
+
 export function Feed({ bot }: { bot: string }) {
-  const items = useStore((s) => s.feeds[bot] ?? []);
+  const all = useStore((s) => s.feeds[bot] ?? []);
+  const pickedAt = useStore((s) => Math.min(Infinity, ...Object.values(s.feeds).flat().filter((i) => i.kind === "forks" && i.picked).map((i) => i.at)));
+  const items = all.filter((i) => !(i.kind === "text" && !i.streaming && STALE.test(i.text) && i.at > pickedAt));
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastText = items.at(-1)?.kind === "text" ? (items.at(-1) as any).text.length : 0;
   useLayoutEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items.length, lastText, bot]);
+  let shown = false; // the avatar goes on the first thing a bot says after a boundary (you, a note, a handoff)
   const latestComputer = [...items].reverse().find((i) => i.kind === "computer")?.id ?? null;
   return (
     <div className="feed" ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} role="log" aria-live="polite" aria-label={`Chat with ${bot}`}>
-      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i, n) => { const p = items[n - 1]; const first = !p || p.kind === "user" || p.kind === "note" || p.kind === "handoff"; return <Item key={i.id} item={i} latestComputer={latestComputer} first={first} />; })}</div>}
+      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i) => { if (i.kind === "user" || i.kind === "note" || i.kind === "handoff") shown = false; const first = !shown && (i.kind === "text" || i.kind === "link" || i.kind === "image" || i.kind === "forks" || i.kind === "ui"); if (first) shown = true; return <Item key={i.id} item={i} latestComputer={latestComputer} first={first} />; })}</div>}
     </div>
   );
 }
 
 const SUGGEST: Record<string, string[]> = {
-  "Chief of Staff": ["Plan and ship a bakery landing page with a public link."],
-  Builder: ["@Builder build a one-page site for Rosa's bakery and give me a link."],
-  Scout: ["Please research unkernel: search, read, and open it in a real browser for a screenshot."],
+  "Chief of Staff": ["Plan and ship a bakery landing page with a public link.", "Every Monday, ask Scout to check unkernel.dev for news.", "Which of my bots should do what?"],
+  Builder: ["@Builder build a one-page site for Rosa's bakery and give me a link.", "Make a landing page for a small yoga studio.", "Show me what you can do on your computer."],
+  Scout: ["Please research unkernel: search, read, and open it in a real browser for a screenshot.", "Compare two static site hosts and show a table.", "Find three recent posts about WebAssembly in the browser."],
 };
 const ABOUT: Record<string, string> = {
   "Chief of Staff": "Plans the work and hands it to Builder or Scout.",
@@ -242,8 +319,9 @@ function Empty({ bot }: { bot: string }) {
   return (
     <div className="empty">
       <Face name={bot} size={44} />
-      <div><b>{bot}</b><br />{ABOUT[bot]}</div>
-      <div className="chips">{(SUGGEST[bot] ?? []).map((t) => <button key={t} className="btn sm" onClick={() => submit(bot, t)}>{t}</button>)}</div>
+      <b>{bot}</b>
+      <p>{ABOUT[bot]}</p>
+      <div className="chips">{(SUGGEST[bot] ?? []).map((t) => <button key={t} className="chip" onClick={() => submit(bot, t)}>{t}</button>)}</div>
     </div>
   );
 }

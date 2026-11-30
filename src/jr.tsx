@@ -20,6 +20,12 @@ export const catalog = defineCatalog(schema, {
   actions: { remember: { description: "Save a note to the team's shared notes", params: z.object({ what: z.string() }) } },
 } as any);
 
+// Press once: the button then reads as done, so a second click cannot repeat the action.
+function PressButton({ label, emit }: { label: string; emit: (e: string) => void }) {
+  const [done, setDone] = React.useState(false);
+  return <Button className="btn sm" disabled={done} onClick={() => { if (done) return; setDone(true); emit("press"); }}>{done ? "Saved" : label}</Button>;
+}
+
 export const { registry } = defineRegistry(catalog as any, {
   components: {
     Card: ({ props, children }: any) => <section className="jr-card"><h4>{props.title}</h4>{children}</section>,
@@ -34,7 +40,7 @@ export const { registry } = defineRegistry(catalog as any, {
         <MeterTrack className="track"><MeterIndicator className="ind" /></MeterTrack>
       </Meter>
     ),
-    Button: ({ props, emit }: any) => <Button className="btn sm" onClick={() => emit("press")}>{props.label}</Button>,
+    Button: ({ props, emit }: any) => <PressButton label={props.label} emit={emit} />,
   },
   actions: { remember: async () => {} },
 } as any);

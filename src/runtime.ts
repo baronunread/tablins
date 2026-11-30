@@ -5,7 +5,7 @@ import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
 import { computerTool, limits, text, fail, sleepVm } from "./computer";
 import { forgetKeys } from "./keys";
-import { gate, denyAll, Denied, onDecision, hasOpenApproval } from "./perms";
+import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
 import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, BOTS, type FeedItem, type Step } from "./store";
@@ -139,6 +139,16 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
     const it = stepItem(st.id);
     if (it && it.kind === "steps") patchFeed(bot, it.id, { items: it.items.map((x) => (x.id === st.id ? { ...x, state } : x)) });
   };
+  // A tool that only now asks for approval (after it already started) is taken back out of the list and re-placed after the answer.
+  const unplace = (st: Step) => {
+    const it = stepItem(st.id);
+    placed.delete(st.id); held.push(st);
+    if (!it || it.kind !== "steps") return;
+    const rest = it.items.filter((x) => x.id !== st.id);
+    if (rest.length) patchFeed(bot, it.id, { items: rest });
+    else { set((x) => ({ feeds: { ...x.feeds, [bot]: (x.feeds[bot] ?? []).filter((i) => i.id !== it.id) } })); if (stepsId === it.id) stepsId = null; }
+  };
+  const unAsk = onAsk((b) => { if (b === bot) for (const st of byCall.values()) if (st.state === "run" && placed.has(st.id)) unplace(st); });
   const unDecide = onDecision((b) => { if (b === bot) { const h = held.splice(0); h.forEach(place); } });
   setStatus(bot, { state: "thinking", line: "Thinking…" });
   const unsub = a.subscribe((e: any) => {
@@ -197,7 +207,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
     setStatus(bot, { state: "error", line: "Hit an error" });
     return "";
   } finally {
-    unsub(); unDecide(); o.signal?.removeEventListener("abort", onAbort);
+    unsub(); unDecide(); unAsk(); o.signal?.removeEventListener("abort", onAbort);
     busy.delete(bot);
     if (get().status[bot].state === "thinking" || get().status[bot].state === "working") setStatus(bot, { state: "idle", line: "Idle" });
   }

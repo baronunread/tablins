@@ -24,7 +24,7 @@ export type FeedItem = { id: string; at: number; bot: string } & (
   | { kind: "user"; text: string }
   | { kind: "text"; text: string; streaming?: boolean }
   | { kind: "steps"; items: Step[]; text?: string }
-  | { kind: "approval"; perm: PermType; title: string; detail: string; status: "pending" | "allowed" | "denied" | "expired"; always?: boolean }
+  | { kind: "approval"; perm: PermType; title: string; detail: string; status: "pending" | "allowed" | "denied" | "expired" | "cancelled"; always?: boolean }
   | { kind: "computer"; vmId: string }
   | { kind: "link"; vmId: string; url: string; title: string }
   | { kind: "image"; dataUrl: string; caption: string }
@@ -98,11 +98,12 @@ export function patchFeed(bot: string, id: string, p: Record<string, any>) {
 }
 export const setStatus = (bot: string, st: Status) => set((s) => ({ status: { ...s.status, [bot]: st } }));
 // One source of truth for what a bot is doing: the raw status, overridden by anything that waits on the user.
-export function statusOf(s: State, bot: string): Status {
-  const raw = s.status[bot] ?? { state: "asleep", line: "Not started" };
+const NEEDS_PICK: Status = { state: "needs", line: "Pick a style" }, NEEDS_OK: Status = { state: "needs", line: "Needs your OK" }, NOT_STARTED: Status = { state: "asleep", line: "Not started" };
+export function statusOf(s: State, bot: string): Status { // returns stable objects: it is used as a store selector
+  const raw = s.status[bot] ?? NOT_STARTED;
   const feed = s.feeds[bot] ?? [];
-  if (feed.some((i) => i.kind === "forks" && !i.picked && i.styles.length > 1)) return { state: "needs", line: "Pick a style" };
-  if (feed.some((i) => i.kind === "approval" && i.status === "pending")) return { state: "needs", line: "Needs your OK" };
+  if (feed.some((i) => i.kind === "forks" && !i.picked && i.styles.length > 1)) return NEEDS_PICK;
+  if (feed.some((i) => i.kind === "approval" && i.status === "pending")) return NEEDS_OK;
   return raw;
 }
 export const isActive = (st: Status) => st.state === "thinking" || st.state === "working" || st.state === "needs";

@@ -12,6 +12,7 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
   if (mode === "allow") return;
   if (mode === "block") throw new Denied(`Blocked by the user's rules: ${PERM_LABELS[perm].label} is off. Do not retry; tell the user what you could not do.`);
   const itemId = pushFeed(bot, { kind: "approval", perm, title, detail, status: "pending" });
+  askListeners.forEach((f) => f(bot));
   const prev = get().status[bot];
   setStatus(bot, { state: "needs", line: "Needs your OK" });
   // The user is probably watching whoever handed the work over: bring them to the question.
@@ -28,6 +29,8 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
 
 // The runtime listens so it can place a step after the approval it waited on.
 const decisionListeners = new Set<(bot: string) => void>();
+const askListeners = new Set<(bot: string) => void>();
+export const onAsk = (f: (bot: string) => void) => { askListeners.add(f); return () => { askListeners.delete(f); }; };
 export const onDecision = (f: (bot: string) => void) => { decisionListeners.add(f); return () => { decisionListeners.delete(f); }; };
 
 export function decide(bot: string, itemId: string, choice: "allow" | "always" | "deny" | "cancel") {
@@ -35,7 +38,7 @@ export function decide(bot: string, itemId: string, choice: "allow" | "always" |
   const item = get().feeds[bot]?.find((i) => i.id === itemId);
   if (!w || !item || item.kind !== "approval") return;
   if (choice === "always") set((s) => ({ settings: { ...s.settings, perms: { ...s.settings.perms, [item.perm]: "allow" } } }));
-  patchFeed(bot, itemId, { status: choice === "deny" ? "denied" : choice === "cancel" ? "expired" : "allowed", always: choice === "always" });
+  patchFeed(bot, itemId, { status: choice === "deny" ? "denied" : choice === "cancel" ? "cancelled" : "allowed", always: choice === "always" });
   if (choice === "deny") w.reject(new Denied("The user said no. Do not retry this; carry on without it or say what you could not do."));
   else if (choice === "cancel") w.reject(new Denied("The user stopped you. Do not continue."));
   else w.resolve();
