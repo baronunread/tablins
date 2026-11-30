@@ -117,6 +117,7 @@ a{color:inherit}
 .who{font-weight:600;font-size:13px;color:var(--fg)}
 .signc{display:grid;gap:10px;padding:14px;border-radius:12px;background:var(--panel);box-shadow:var(--lift);max-width:min(520px,100%)}
 .signt{font-size:13px;line-height:1.5;color:var(--mut);text-wrap:pretty}.signt b{color:var(--fg);font-weight:550}
+.smh{margin-top:-14px;min-width:0}.smh>div{padding-top:14px;display:flex;flex-direction:column}.smh>div:empty{padding-top:0}
 .thk{display:grid;gap:4px;max-width:min(560px,100%)}
 .thkh{display:flex;align-items:center;gap:7px}
 .thkl{font-size:13px;font-weight:500;color:var(--mut);background:linear-gradient(90deg,var(--mut) 40%,var(--fg) 50%,var(--mut) 60%) 0 0/300% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
@@ -324,12 +325,15 @@ a{color:inherit}
   .steps li[data-state=run] .mk,.stages li[data-s=now] .mk:before{animation:spin .9s linear infinite}
   .boot .shimmer{animation:sweep 2.4s var(--ease-io) infinite}
   .cc,.fk,.ap{animation:rise .22s var(--ease) both}
-  .thk{animation:rise .22s var(--ease) both}
+  .smh{transition:height .24s var(--ease)}
+  .thk{animation:fadein .24s var(--ease) both}
+  /* New step lines and folded thoughts open from zero height instead of popping in (where the browser can animate to auto). */
   .thkl{animation:glint 1.8s linear infinite}
 }
 @keyframes pulse{50%{opacity:.35}}
 @keyframes spin{to{rotate:360deg}}
 @keyframes sweep{to{translate:100% 0}}
+@keyframes fadein{from{opacity:0}}
 @keyframes glint{from{background-position:100% 0}to{background-position:0 0}}
 @keyframes rise{from{opacity:0;translate:0 4px}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}.face .eyes{transition:none}}

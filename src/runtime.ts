@@ -189,6 +189,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         if (e.toolName === "show_ui") break;
         const st: Step = { id: uid(), label: stepLabel(e.toolName, e.args), state: "run", at: Date.now() };
         byCall.set(e.toolCallId ?? e.toolName, st);
+        setStatus(bot, { state: "working", line: st.label + "…" });
         // The tool asks for approval a moment after it starts; wait one tick to see whether it did.
         setTimeout(() => { if (placed.has(st.id)) return; if (hasOpenApproval(bot)) held.push(st); else place(st); }, 0);
         break;
@@ -198,6 +199,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         const st = byCall.get(e.toolCallId ?? e.toolName);
         if (!st) break;
         const final = e.isError ? (stopped.has(bot) ? "stopped" : "fail") : "ok";
+        if (get().status[bot].state === "working") setStatus(bot, { state: "thinking", line: "Thinking…" });
         if (!placed.has(st.id)) { held.splice(held.indexOf(st) >>> 0, 1); st.state = final; place(st); } else finish(st, final);
         break;
       }

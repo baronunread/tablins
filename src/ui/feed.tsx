@@ -337,14 +337,42 @@ function ThoughtWindow({ text }: { text: string }) {
   useLayoutEffect(() => { const e = el.current; if (e) e.scrollTop = e.scrollHeight; }, [text]);
   return <div className="thkt" ref={el}>{text}</div>;
 }
-/** While the bot thinks: a row right under the last message with the reasoning typing in (when the model streams any). */
+/** Animates its height whenever its content grows or shrinks (and from zero when `grow`: a new item), so nothing in the
+ *  chat jumps. The gap above it is inside the animated box. Between animations it is plain auto height with no clipping. */
+function SmoothHeight({ children, grow = false }: { children: React.ReactNode; grow?: boolean }) {
+  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const o = outer.current!, i = inner.current!;
+    let last = grow ? 0 : i.offsetHeight;
+    const to = (h: number) => {
+      if (h === last) return;
+      if (calm()) { last = h; return; }
+      const from = o.style.height ? o.getBoundingClientRect().height : last; // mid-animation: start where it is now
+      o.style.overflow = "hidden"; o.style.height = from + "px";
+      void o.offsetHeight; // commit the start height before the target, so the transition runs
+      o.style.height = h + "px"; last = h;
+    };
+    if (grow) { last = 0; to(i.offsetHeight); }
+    const ro = new ResizeObserver(() => to(i.offsetHeight));
+    ro.observe(i);
+    const end = (e: TransitionEvent) => { if (e.target === o && e.propertyName === "height" && o.style.height === last + "px") { o.style.height = ""; o.style.overflow = ""; } };
+    o.addEventListener("transitionend", end);
+    return () => { ro.disconnect(); o.removeEventListener("transitionend", end); };
+  }, []);
+  return <div ref={outer} className="smh"><div ref={inner}>{children}</div></div>;
+}
+
+/** One steady row under the last message for the whole run: "Thinking" (with the reasoning typing in, when the model
+ *  streams any) or "Working" while a tool runs. It stays mounted across tool calls, so nothing below it jumps or blinks. */
 function Thinking({ bot }: { bot: string }) {
   const st = useStore((s) => s.status[bot]);
+  const active = st?.state === "thinking" || st?.state === "working";
   const text = useSmoothText((st?.state === "thinking" ? st.thought : "")?.replace(/\n{3,}/g, "\n\n") ?? "");
-  if (st?.state !== "thinking") return null;
+  if (!active) return null;
+  const label = st.state === "working" ? "Working" : "Thinking";
   return (
-    <div className="thk" aria-label={`${bot} is thinking`}>
-      <div className="thkh"><Face name={bot} size={16} /><span className="thkl">Thinking</span></div>
+    <div className="thk" aria-label={`${bot}: ${label}`}>
+      <div className="thkh"><Face name={bot} size={16} /><span className="thkl">{label}</span></div>
       {text && <ThoughtWindow text={text} />}
     </div>
   );
@@ -373,11 +401,23 @@ export function Feed({ bot }: { bot: string }) {
   const lastText = items.at(-1)?.kind === "text" ? (items.at(-1) as any).text.length : 0;
   const thought = useStore((s) => (s.status[bot]?.state === "thinking" ? (s.status[bot]?.thought?.length ?? 0) + 1 : 0));
   useLayoutEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items.length, lastText, thought, bot]);
+  // Entry animations only for what arrives after the chat is on screen, never for history on load or on switching bots.
+  const [live, setLive] = useState(false);
+  const seen = useRef(new Set<string>()); // items on screen when this chat opened: shown as they are, never animated in
+  useLayoutEffect(() => { seen.current = new Set(all.map((i) => i.id)); setLive(false); const r = requestAnimationFrame(() => setLive(true)); return () => cancelAnimationFrame(r); }, [bot]);
+  // Heights animate (the live row, new steps), so keep following the bottom while they do, not just on new items.
+  useEffect(() => {
+    const el = scroller.current, col = el?.querySelector(".col");
+    if (!el || !col) return;
+    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    ro.observe(col);
+    return () => ro.disconnect();
+  }, [bot, items.length > 0]);
   let shown = false; // the avatar goes on the first thing a bot says after a boundary (you, a note, a handoff)
   const latestComputer = [...items].reverse().find((i) => i.kind === "computer")?.id ?? null;
   return (
     <div className="feed" ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} role="log" aria-live="polite" aria-label={`Chat with ${bot}`}>
-      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i) => { if (i.kind === "user" || i.kind === "note" || i.kind === "handoff") shown = false; const first = !shown && (i.kind === "text" || i.kind === "link" || i.kind === "image" || i.kind === "forks" || i.kind === "ui"); if (first) shown = true; return <Item key={i.id} item={i} latestComputer={latestComputer} first={first} />; })}{!(items.at(-1) as any)?.streaming && <Thinking bot={bot} />}</div>}
+      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i) => { if (i.kind === "user" || i.kind === "note" || i.kind === "handoff") shown = false; const first = !shown && (i.kind === "text" || i.kind === "link" || i.kind === "image" || i.kind === "forks" || i.kind === "ui"); if (first) shown = true; return <SmoothHeight key={i.id} grow={live && !seen.current.has(i.id)}><Item item={i} latestComputer={latestComputer} first={first} /></SmoothHeight>; })}<SmoothHeight>{!(items.at(-1) as any)?.streaming && <Thinking bot={bot} />}</SmoothHeight></div>}
     </div>
   );
 }
