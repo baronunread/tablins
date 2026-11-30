@@ -34,6 +34,8 @@ export type FeedItem = { id: string; at: number; bot: string } & (
   | { kind: "ui"; spec: any }
   | { kind: "handoff"; from: string; to: string; task: string }
   | { kind: "note"; text: string }
+  | { kind: "thought"; text: string; ms: number } // the reasoning of one model turn, folded once it is done
+  | { kind: "signin" } // a Sign in with boat button in the chat, when a bot needs a computer and you are signed out
 );
 export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
 
@@ -51,7 +53,7 @@ export type State = {
   vms: VmRec[];
   spend: Record<string, Spend>;
   settings: Settings;
-  auth: { mode: "none" | "owner" | "boat"; token: string | null; since: number };
+  auth: { mode: "none" | "owner" | "boat"; token: string | null; since: number; expires?: number };
   config: { issuer: string; clientId: string; authorizeUrl: string; scopes: string; ownerDev: boolean; devModel: boolean; label: string } | null;
   creds: Creds; // which providers are connected, and how; the secrets stay in keys.ts
   selected: string;

@@ -2,7 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./ui/shell";
 import { get, load, set, BOTS } from "./store";
-import { loadConfig, useOwnerDev } from "./auth";
+import { loadConfig, restoreBoat, useOwnerDev } from "./auth";
 import { listCreds } from "./keys";
 import { reconcileModel } from "./model";
 import { probe } from "./probe";
@@ -19,6 +19,7 @@ try { applyTheme(localStorage.getItem("tablins.theme") ?? "system"); } catch {}
 async function init() {
   await load();
   await loadConfig();
+  restoreBoat();
   set({ creds: await listCreds().catch(() => ({})) });
   reconcileModel();
   void preferFreeIfNeeded();

@@ -1,3 +1,4 @@
+import { signOut } from "./auth";
 // Client for our Worker's boat pass-through. The access token lives in memory only (store.auth), never persisted.
 import { get } from "./store";
 
@@ -9,6 +10,8 @@ export async function boatApi(action: string, body: Record<string, unknown> = {}
   const res = await fetch("/api/boat/" + action, { method: "POST", headers, body: JSON.stringify(body), keepalive: opts.keepalive });
   let data: any = {};
   try { data = await res.json(); } catch {}
+  // boat rejected the token (expired or revoked): show the sign-in again instead of a stale "Signed in".
+  if (res.status === 401 && a.mode === "boat") signOut();
   return { status: res.status, data };
 }
 // What the user and the model see for a boat failure: short, actionable, never a raw upstream body.

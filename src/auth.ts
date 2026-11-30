@@ -34,12 +34,32 @@ export function signInBoat(p: Pkce, onError: (m: string) => void): () => void {
     const r = await fetch("/api/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: d.code, verifier: p.verifier }) });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) return onError(j.message || "boat refused the sign-in.");
-    set({ auth: { mode: "boat", token: j.access_token, since: Date.now() } });
+    const expires = Date.now() + (Number(j.expires_in) || 3600) * 1000;
+    set({ auth: { mode: "boat", token: j.access_token, since: Date.now(), expires } });
+    try { sessionStorage.setItem(BOAT_KEY, JSON.stringify({ token: j.access_token, expires })); } catch {}
   });
   return w.stop;
 }
 export const useOwnerDev = () => set({ auth: { mode: "owner", token: null, since: Date.now() } });
-export const signOut = () => set({ auth: { mode: "none", token: null, since: 0 } });
+export const signOut = () => { try { sessionStorage.removeItem(BOAT_KEY); } catch {} set({ auth: { mode: "none", token: null, since: 0 } }); };
+// The boat token (about an hour) is kept in this tab's sessionStorage so a reload keeps you signed in. It is gone when the
+// tab closes, never reaches our server except on calls you make, and is dropped early (one minute margin) before it expires.
+const BOAT_KEY = "tablins.boat";
+export function restoreBoat() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(BOAT_KEY) || "null");
+    if (v?.token && v.expires > Date.now() + 60_000) set({ auth: { mode: "boat", token: v.token, since: Date.now(), expires: v.expires } });
+    else sessionStorage.removeItem(BOAT_KEY);
+  } catch {}
+}
+/** True while a boat sign-in (or the dev owner account) can be used. An expired token signs you out. */
+export function boatReady(): boolean {
+  const a = get().auth;
+  if (a.mode === "owner") return true;
+  if (a.mode !== "boat" || !a.token) return false;
+  if (a.expires && a.expires < Date.now() + 60_000) { signOut(); return false; }
+  return true;
+}
 
 // Sign in with OpenRouter: the popup returns a code, which is traded for a normal API key (the same flow pi-ai uses in node).
 export const openrouterUrl = (challenge: string, state: string, origin: string) =>

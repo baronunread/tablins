@@ -154,15 +154,18 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   const unDecide = onDecision((b) => { if (b === bot) { const h = held.splice(0); h.forEach(place); } });
   setStatus(bot, { state: "thinking", line: "Thinking…" });
   // Reasoning streams into the status (throttled), so the chat can show it live under your message.
-  let think = "", thinkAt = 0;
-  const showThought = (force = false) => { const now = Date.now(); if (!force && now - thinkAt < 120) return; thinkAt = now; setStatus(bot, { state: "thinking", line: "Thinking…", thought: think.slice(-400) }); };
+  // The chat smooths the typing itself, so updates only need to be frequent, not even. Done reasoning becomes a folded feed item.
+  let think = "", thinkAt = 0, thinkT0 = 0;
+  const showThought = () => { const now = Date.now(); if (now - thinkAt < 50) return; thinkAt = now; setStatus(bot, { state: "thinking", line: "Thinking…", thought: think.slice(-6000) }); };
+  const foldThought = () => { if (think.trim()) pushFeed(bot, { kind: "thought", text: think.slice(-6000), ms: Date.now() - (thinkT0 || Date.now()) }); think = ""; setStatus(bot, { state: "thinking", line: "Thinking…" }); };
   const unsub = a.subscribe((e: any) => {
     switch (e.type) {
       case "turn_start": setStatus(bot, { state: "thinking", line: "Thinking…" }); textId = null; buf = ""; think = ""; break;
       case "message_update": {
         const ev = e.assistantMessageEvent;
-        if (ev?.type === "thinking_delta") { think += ev.delta ?? ""; showThought(); }
-        if (ev?.type === "thinking_end") showThought(true);
+        if (ev?.type === "thinking_start") { thinkT0 = Date.now(); think = ""; }
+        if (ev?.type === "thinking_delta") { if (!thinkT0) thinkT0 = Date.now(); think += ev.delta ?? ""; showThought(); }
+        if (ev?.type === "thinking_end" || (ev?.type === "text_delta" && think)) { foldThought(); thinkT0 = 0; }
         if (ev?.type === "text_delta") {
           buf += ev.delta;
           if (!textId) { stepsId = null; textId = pushFeed(bot, { kind: "text", text: buf, streaming: true }); }

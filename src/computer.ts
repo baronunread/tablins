@@ -5,6 +5,7 @@
 //  - every create / fork / delete / public link goes through gate() first.
 import { boatApi, boatError, sleep, type R } from "./boatapi";
 import { gate } from "./perms";
+import { boatReady } from "./auth";
 import { get, set, pushFeed, patchFeed, upsertVm, setStatus, today, type VmRec } from "./store";
 
 const READY = ["ready", "idle", "running"];
@@ -183,6 +184,11 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
 }
 
 async function run(bot: string, a: any, signal: AbortSignal | undefined, background: boolean) {
+  if (!boatReady()) {
+    const f = get().feeds[bot] ?? [];
+    if (!f.slice(-3).some((i) => i.kind === "signin")) pushFeed(bot, { kind: "signin" });
+    return fail("The user is not signed in with boat, so no computer can start. A Sign in with boat button is now in the chat: ask them to press it, then try again. Do not say the session expired.");
+  }
   const need = (target?: string) => { const v = resolve(bot, target); if (!v) throw new Error(target ? `No computer called "${target}".` : "You have no computer yet. Use action create first."); return v; };
   switch (a.action) {
     case "limits": {

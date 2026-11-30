@@ -7,6 +7,7 @@ import { freshDesktop, pickStyle, sleepVm, wake, touch } from "../computer";
 import { submit } from "../runtime";
 import { UI } from "../jr";
 import { Face } from "./face";
+import { BoatSignIn } from "./controls";
 import { IconBtn } from "./ibtn";
 import { Arrow, Check, Chevron, Cross, Expand, External, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
@@ -255,6 +256,8 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
   switch (item.kind) {
     case "user": return <div className="you">{item.text}</div>;
     case "note": return <div className="note">{item.text}</div>;
+    case "signin": return <SignInCard bot={item.bot} />;
+    case "thought": return <Thought item={item} />;
     case "handoff": return <div className="handoff"><Face name={item.from} size={16} /><Arrow /><Face name={item.to} size={16} /><span className="hv"><b>{item.from}</b> to <b>{item.to}</b>: {item.task.replace(/^[A-Z-]+: /, "")}</span></div>;
     default: return (
       <div className="msg">
@@ -294,16 +297,66 @@ async function onUiAction(bot: string, name: string, p: any) {
 // A "pick one" line the bot wrote before the user picked is stale afterwards.
 const STALE = /\bpick (the one|one|a style)\b/i;
 
+/** Shown when a bot needs a computer and you are signed out of boat. Turns into a short confirmation once you sign in. */
+function SignInCard({ bot }: { bot: string }) {
+  const mode = useStore((s) => s.auth.mode);
+  if (mode !== "none") return <div className="note">Signed in with boat. Ask {bot} to try again.</div>;
+  return (
+    <div className="signc">
+      <div className="signt"><b>{bot} needs a computer.</b> Sign in with boat to give it one. You pay boat directly.</div>
+      <BoatSignIn ownerLink={false} />
+    </div>
+  );
+}
+
 /** While the bot thinks: a row right under the last message, with the reasoning the model streams (if it streams any). */
+const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Reveals `target` at a steady pace (faster when far behind), so text that arrives in bursts reads as smooth typing. */
+function useSmoothText(target: string) {
+  const [shown, setShown] = useState(() => (calm() ? target : ""));
+  const r = useRef({ shown: calm() ? target : "", target });
+  r.current.target = target;
+  useEffect(() => {
+    if (calm()) return;
+    let raf = 0, last = performance.now();
+    const tick = (now: number) => {
+      const s = r.current, dt = Math.min(now - last, 100); last = now;
+      if (!s.target.startsWith(s.shown)) s.shown = "";
+      const behind = s.target.length - s.shown.length;
+      if (behind > 0) { s.shown = s.target.slice(0, s.shown.length + Math.max(1, Math.round(behind * (dt / 300)))); setShown(s.shown); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return calm() ? target : shown;
+}
+/** A short window onto the reasoning, pinned to its newest line, fading out at the top. */
+function ThoughtWindow({ text }: { text: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const e = el.current; if (e) e.scrollTop = e.scrollHeight; }, [text]);
+  return <div className="thkt" ref={el}>{text}</div>;
+}
+/** While the bot thinks: a row right under the last message with the reasoning typing in (when the model streams any). */
 function Thinking({ bot }: { bot: string }) {
   const st = useStore((s) => s.status[bot]);
+  const text = useSmoothText((st?.state === "thinking" ? st.thought : "")?.replace(/\n{3,}/g, "\n\n") ?? "");
   if (st?.state !== "thinking") return null;
-  const t = st.thought?.trim().replace(/\s+/g, " ");
-  const tail = t && t.length > 220 ? "…" + t.slice(-220) : t;
   return (
     <div className="thk" aria-label={`${bot} is thinking`}>
       <div className="thkh"><Face name={bot} size={16} /><span className="thkl">Thinking</span></div>
-      {tail && <div className="thkt">{tail}</div>}
+      {text && <ThoughtWindow text={text} />}
+    </div>
+  );
+}
+/** Reasoning that is done: one quiet line, opens to the full text. */
+function Thought({ item }: { item: Extract<FeedItem, { kind: "thought" }> }) {
+  const [open, setOpen] = useState(false);
+  const s = Math.max(1, Math.round(item.ms / 1000));
+  return (
+    <div className="tho" data-open={open}>
+      <button className="thob" aria-expanded={open} onClick={() => setOpen(!open)}><Chevron /><span>Thought for {s}s</span></button>
+      {open && <div className="thof">{item.text.trim()}</div>}
     </div>
   );
 }

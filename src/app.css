@@ -115,10 +115,18 @@ a{color:inherit}
 .msg .body{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
 .msg .body>*{max-width:100%}
 .who{font-weight:600;font-size:13px;color:var(--fg)}
+.signc{display:grid;gap:10px;padding:14px;border-radius:12px;background:var(--panel);box-shadow:var(--lift);max-width:min(520px,100%)}
+.signt{font-size:13px;line-height:1.5;color:var(--mut);text-wrap:pretty}.signt b{color:var(--fg);font-weight:550}
 .thk{display:grid;gap:4px;max-width:min(560px,100%)}
 .thkh{display:flex;align-items:center;gap:7px}
 .thkl{font-size:13px;font-weight:500;color:var(--mut);background:linear-gradient(90deg,var(--mut) 40%,var(--fg) 50%,var(--mut) 60%) 0 0/300% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.thkt{margin-left:23px;font-size:12.5px;line-height:1.5;color:var(--faint);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-wrap:pretty}
+.thkt{margin-left:23px;font-size:12.5px;line-height:1.55;color:var(--faint);max-height:calc(1.55em * 4);overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 1.4em);mask-image:linear-gradient(to bottom,transparent 0,#000 1.4em)}
+.tho{display:grid;gap:6px;max-width:min(560px,100%)}
+.thob{display:inline-flex;align-items:center;gap:5px;justify-self:start;border:0;background:none;padding:2px 0;font:inherit;font-size:12.5px;color:var(--faint);cursor:pointer}
+.thob svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:rotate .15s var(--ease)}
+.tho[data-open=true] .thob svg{rotate:90deg}
+@media (hover:hover){.thob:hover{color:var(--mut)}}
+.thof{margin-left:16px;padding-left:10px;box-shadow:inset 1px 0 0 var(--line);font-size:12.5px;line-height:1.55;color:var(--faint);white-space:pre-wrap;overflow-wrap:anywhere}
 .note{font-size:12.5px;color:var(--mut);text-align:center;align-self:center;max-width:100%;overflow-wrap:anywhere}
 .handoff{font-size:12.5px;color:var(--mut);align-self:center;display:flex;align-items:center;gap:6px;max-width:100%;min-width:0}
 .handoff .hv{min-width:0;overflow-wrap:anywhere}
