@@ -9,3 +9,4 @@ public/guest
 *.log
 .wrangler
 shots
+public/_headers

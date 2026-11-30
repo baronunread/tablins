@@ -3,6 +3,7 @@
 // Boat calls are real (owner dev mode: BOAT_API_KEY from .dev.vars, never sent to the browser).
 import { Database } from "bun:sqlite";
 import worker from "./worker/src/index.ts";
+import { ISO } from "./headers.ts";
 
 const PORT = Number(process.env.PORT ?? 8841);
 const BASE = Number(process.env.EMULATE_BASE ?? 4214);
@@ -39,19 +40,6 @@ const env = {
   BOAT_CLIENT_ID: vars.BOAT_CLIENT_ID ?? "",
 };
 
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self'",
-  "connect-src 'self' https://mirror.unkernel.dev https://api.anthropic.com https://api.openai.com https://openrouter.ai",
-  "frame-src https://*.on.boat.dev",
-  "object-src 'none'",
-  "base-uri 'none'",
-].join("; ");
-const ISO = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cross-origin-resource-policy": "same-origin", "content-security-policy": CSP };
 
 const s = Bun.serve({
   hostname: "127.0.0.1",
