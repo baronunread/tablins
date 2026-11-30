@@ -3,22 +3,25 @@ import React, { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
-import { BOTS, PERM_LABELS, boatUsdToday, botVmUsd, computersOn, get, needsKey, pendingApprovals, pendingPicks, resetAll, set, statusOf, isActive, today, useStore, type PermMode, type PermType } from "../store";
-import { forgetModelKey, interrupt, resetConversations, submit } from "../runtime";
+import { BOTS, boatUsdToday, botVmUsd, computersOn, get, isEmulator, needsKey, pendingApprovals, pendingPicks, set, statusOf, isActive, today, useStore } from "../store";
+import { interrupt, resetConversations, selectModel, submit } from "../runtime";
 import { BOT_DEFS } from "../bots";
 import { Feed } from "./feed";
 import { Face } from "./face";
-import { Arrow, Check, ChevronDown, Send, Stop } from "./icons";
-import { askNotifications, syncTitle } from "../perms";
-import { saveKey } from "../keys";
-import { makePkce, signInBoat, signOut, useOwnerDev, type Pkce } from "../auth";
+import { Arrow, Check, ChevronDown, IcGear, Send, Stop } from "./icons";
+import { syncTitle } from "../perms";
 import { boatApi } from "../boatapi";
 import { markAsleep } from "../computer";
+import { OPEN_SETTINGS, openSettings, type SectionId } from "./controls";
+const CLOSE_SETTINGS = "tablins:settings-close";
+import { SettingsPage } from "./settings";
+import { FirstRun } from "./firstrun";
+import { modelGroups, shortName } from "../providers";
+import { modelName } from "../model";
+export { applyTheme } from "./theme";
 
 const usd = (n: number) => "$" + (n < 0.1 ? n.toFixed(3) : n.toFixed(2));
 const modelUsd = (s: ReturnType<typeof get>, bot?: string) => Object.entries(s.spend).filter(([b, v]) => v.day === today() && (!bot || b === bot)).reduce((a, [, v]) => a + v.usd, 0);
-const OPEN_SETTINGS = "tablins:settings";
 
 // SWR keeps the "N computers on · $X today" line fresh; it ticks only while a computer is on, and pauses in a hidden tab.
 function useTotals() {
@@ -80,7 +83,7 @@ function Sidebar() {
   const selected = useStore((s) => s.selected);
   const feeds = useStore((s) => s.feeds);
   const status = useStore((s) => s.status);
-  const emu = useStore((s) => s.settings.mode === "emulator");
+  const emu = useStore(isEmulator);
   const needs = React.useMemo(() => { const st = get(); return [...pendingApprovals(st).map((a) => a.bot), ...pendingPicks(st).map((p) => p.bot)]; }, [feeds]);
   const t = useTotals();
   useEffect(() => { syncTitle(needs.length); }, [needs.length]);
@@ -91,7 +94,7 @@ function Sidebar() {
         {BOTS.map((b) => {
           const st = statusOf({ ...get(), feeds, status }, b);
           return (
-            <button key={b} className="bot" aria-current={selected === b} data-needs={st.state === "needs"} onClick={() => set({ selected: b })}>
+            <button key={b} className="bot" aria-current={selected === b} data-needs={st.state === "needs"} onClick={() => { set({ selected: b }); dispatchEvent(new Event(CLOSE_SETTINGS)); }}>
               <Face name={b} size={32} />
               <i className="mark" aria-hidden="true" />
               <span className="t"><b>{b}</b><small><Dot state={st.state} /><span>{st.line}</span></small></span>
@@ -105,7 +108,7 @@ function Sidebar() {
         {needs.length > 0 && <button className="need" onClick={() => set({ selected: needs[0]! })}>{needs.length} {needs.length === 1 ? "thing needs" : "things need"} you</button>}
         <div className="row tot"><span className="tn" style={{ whiteSpace: "nowrap" }}>{t.on} {t.on === 1 ? "computer" : "computers"} on</span><span className="tn" style={{ whiteSpace: "nowrap" }} title={`Computers ${usd(t.boat)} · model ${emu ? "emulated, $0.00" : usd(t.model)}`}>{usd(t.boat + t.model)} today</span></div>
         {emu && <div className="row emu"><span>Model emulated, $0.00</span></div>}
-        <div className="row set"><SettingsDialog /></div>
+        <div className="row set"><button className="btn quiet sm setbtn" onClick={() => openSettings()}><IcGear />Settings</button></div>
       </div>
     </aside>
   );
@@ -113,7 +116,7 @@ function Sidebar() {
 
 function Header({ bot }: { bot: string }) {
   const st = useStore((s) => statusOf(s, bot));
-  const emu = useStore((s) => s.settings.mode === "emulator");
+  const emu = useStore(isEmulator);
   const vm = useStore((s) => botVmUsd(s, bot));
   const model = useStore((s) => modelUsd(s, bot));
   return (
@@ -135,6 +138,33 @@ function Header({ bot }: { bot: string }) {
   );
 }
 
+// The model chip at the composer's lower left: the model in use, and a menu of the models of connected providers.
+function ModelChip() {
+  const creds = useStore((s) => s.creds);
+  const model = useStore((s) => s.settings.model);
+  const emu = useStore(isEmulator);
+  const [open, setOpen] = useState(false);
+  const groups = modelGroups(creds, false, model);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className="mchip" aria-label={`Model: ${modelName()}. Change`}><span>{modelName()}</span><ChevronDown /></PopoverTrigger>
+      <PopoverContent className="pop mpop" side="top" align="start" sideOffset={8} initialFocus="content">
+        {emu && <div className="mgl">Dev emulator</div>}
+        {groups.map((g) => (
+          <div key={g.provider.id} role="group" aria-label={g.provider.name}>
+            <div className="mgl">{g.provider.name}</div>
+            {g.models.map((m) => {
+              const on = model?.provider === g.provider.id && model.id === m.id;
+              return <button key={m.id} className="mi" aria-pressed={on} onClick={() => { selectModel(g.provider.id, m.id); setOpen(false); }}><span>{shortName(m)}</span>{on && <Check />}</button>;
+            })}
+          </div>
+        ))}
+        <button className="mi manage" onClick={() => { setOpen(false); openSettings("models"); }}>Manage providers…</button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function Composer({ bot }: { bot: string }) {
   const [v, setV] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -144,8 +174,8 @@ function Composer({ bot }: { bot: string }) {
   useEffect(() => { const el = ta.current; if (el) { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 140) + "px"; } }, [v]);
   if (noKey) return (
     <div className="comp nokey" role="status">
-      <span>Add a model key to continue. Your chats are still here.</span>
-      <button className="btn sm pri" onClick={() => dispatchEvent(new Event(OPEN_SETTINGS))}>Add a key</button>
+      <span>Connect a model to continue. Your chats are still here.</span>
+      <button className="btn sm pri" onClick={() => openSettings("models")}>Connect a model</button>
     </div>
   );
   return (
@@ -153,150 +183,13 @@ function Composer({ bot }: { bot: string }) {
       <textarea ref={ta} rows={1} value={v} placeholder={`Message ${bot}, or @ a bot`} aria-label={`Message ${bot}`}
         onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
-      {busy && <button type="button" className="send stop" aria-label={`Stop ${bot}`} title="Stop" onClick={() => interrupt(bot)}><Stop /></button>}
-      <button className="send" aria-label="Send" disabled={!v.trim()} title="Send"><Send /></button>
-    </form>
-  );
-}
-
-// ---- settings -------------------------------------------------------------------------------------------------------------------
-const Seg = ({ value, onChange, opts, label }: { value: string; onChange: (v: string) => void; opts: [string, string][]; label: string }) => (
-  <div className="seg" role="radiogroup" aria-label={label}>
-    {opts.map(([k, l]) => <button key={k} role="radio" aria-checked={value === k} data-mode={k} onClick={() => onChange(k)}>{l}</button>)}
-  </div>
-);
-
-export function applyTheme(t: string) {
-  try { localStorage.setItem("tablins.theme", t); } catch {}
-  if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-}
-const theme = () => { try { return localStorage.getItem("tablins.theme") ?? "system"; } catch { return "system"; } };
-
-// The model key form, shared by first run and settings.
-function KeyForm() {
-  const devModel = useStore((x) => !!x.config?.devModel);
-  const [key, setKey] = useState("");
-  const [msg, setMsg] = useState("");
-  const save = async () => {
-    if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key.trim())) { setMsg("That doesn't look like an Anthropic key (it starts with sk-ant-)."); return; }
-    await saveKey("anthropic", key.trim()); setKey("");
-    set((x) => ({ hasKey: true, settings: { ...x.settings, mode: "anthropic" } })); setMsg("");
-  };
-  return (
-    <>
-      <form className="fld" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <input className="in" type="password" autoComplete="off" spellCheck={false} placeholder="sk-ant-…" aria-label="Anthropic API key" value={key} onChange={(e) => setKey(e.target.value)} />
-        <button className="btn pri" disabled={!key.trim()}>Save key</button>
-      </form>
-      {msg && <div className="err" role="alert">{msg}</div>}
-      {devModel && <div><button className="btn sm" onClick={() => set((x) => ({ settings: { ...x.settings, mode: "emulator" } }))}>Use the dev emulator instead (local only)</button></div>}
-    </>
-  );
-}
-
-function SettingsDialog() {
-  const s = useStore((x) => x);
-  const [open, setOpen] = useState(false);
-  const [th, setTh] = useState(theme());
-  const [pkce, setPkce] = useState<Pkce | null>(null);
-  const [err, setErr] = useState("");
-  const [notif, setNotif] = useState(typeof Notification !== "undefined" ? Notification.permission : "denied");
-  useEffect(() => { void makePkce().then(setPkce); }, []);
-  useEffect(() => { const f = () => setOpen(true); addEventListener(OPEN_SETTINGS, f); return () => removeEventListener(OPEN_SETTINGS, f); }, []);
-  const perms = Object.keys(PERM_LABELS) as PermType[];
-  const boat = s.auth.mode === "boat" ? "Signed in with boat" : s.auth.mode === "owner" ? "Owner dev account (local only)" : "Not signed in";
-  const noKey = needsKey(s);
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className="btn quiet sm" style={{ marginLeft: -8 }}>Settings</DialogTrigger>
-      <DialogBackdrop />
-      <DialogContent className="dlg" initialFocus="content">
-        <div className="dhead">
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Everything here stays in this browser.</DialogDescription>
-        </div>
-        <div className="dbody">
-          <div className="sec"><h3>What bots may do</h3>
-            {perms.map((p) => (
-              <div className="prow" key={p}><div>{PERM_LABELS[p].label}<small>{PERM_LABELS[p].hint}</small></div>
-                <Seg label={PERM_LABELS[p].label} value={s.settings.perms[p]} onChange={(v) => set((x) => ({ settings: { ...x.settings, perms: { ...x.settings.perms, [p]: v as PermMode } } }))} opts={[["allow", "Allow"], ["ask", "Ask first"], ["block", "Block"]]} /></div>
-            ))}
-          </div>
-          <div className="sec"><h3>Computers</h3>
-            <div className="prow"><div>boat<small>{boat}</small></div>
-              {s.auth.mode === "none" ? (
-                <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tablins.owner", "1"); } catch {} useOwnerDev(); }}>Use owner dev account</button>}
-                  <button className="boatbtn" disabled={!s.config?.clientId || !pkce} title={s.config?.clientId ? "" : "Not switched on yet"} onClick={() => pkce && signInBoat(pkce, setErr)}>Sign in with boat</button>
-                </span>
-              ) : <button className="btn sm" onClick={() => { try { localStorage.removeItem("tablins.owner"); } catch {} signOut(); }}>Sign out</button>}
-            </div>
-            {!s.config?.clientId && s.auth.mode === "none" && <small className="mut">Sign in with boat is not switched on yet.</small>}
-            {err && <div className="err">{err}</div>}
-            <div className="prow"><div>Sleep idle computers after<small>They wake when a bot needs them (about 1 to 3 s).</small></div>
-              <Seg label="Idle sleep" value={String(s.settings.idleSleepSec)} onChange={(v) => set((x) => ({ settings: { ...x.settings, idleSleepSec: Number(v) } }))} opts={[["60", "1 min"], ["300", "5 min"], ["900", "15 min"]]} /></div>
-          </div>
-          <div className="sec"><h3>Model</h3>
-            {noKey ? (
-              <><div className="prow"><div>No key<small>Add a key to continue. Your chats are kept.</small></div></div><KeyForm /></>
-            ) : (
-              <div className="prow"><div>{s.settings.mode === "emulator" ? "Dev emulator" : "Claude Sonnet 4.6"}<small>{s.settings.mode === "emulator" ? "Scripted dev model, no key used and no money spent." : "Your key stays encrypted in this browser and goes only to Anthropic."}</small></div>
-                <button className="btn sm bad" onClick={() => void forgetModelKey()}>{s.settings.mode === "emulator" ? "Stop using it" : "Forget key"}</button></div>
-            )}
-            {s.hasKey && <small className="mut">Forgetting the key stops running bots and puts their computers to sleep. Chats stay.</small>}
-          </div>
-          <div className="sec"><h3>This device</h3>
-            <div className="prow"><div>Appearance</div><Seg label="Appearance" value={th} onChange={(v) => { setTh(v); applyTheme(v); }} opts={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} /></div>
-            <div className="prow"><div>Notifications<small>A browser notification when a bot needs you and this tab is in the background.</small></div>
-              <button className="btn sm" disabled={notif === "granted" || notif === "denied"} onClick={async () => { await askNotifications(); setNotif(Notification.permission); }}>{notif === "granted" ? "On" : notif === "denied" ? "Blocked" : "Turn on"}</button></div>
-            <div className="prow"><div>History<small>Chats, spend and settings.</small></div>
-              <button className="btn sm bad" onClick={async () => { await resetAll(); resetConversations(); }}>Delete all</button></div>
-          </div>
-        </div>
-        <div className="dfoot"><DialogClose className="btn pri">Done</DialogClose></div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ---- first run ---------------------------------------------------------------------------------------------------------------------
-function FirstRun() {
-  const s = useStore((x) => x);
-  const [pkce, setPkce] = useState<Pkce | null>(null);
-  const [err, setErr] = useState("");
-  useEffect(() => { void makePkce().then(setPkce); }, []);
-  const keyOk = s.hasKey || s.settings.mode === "emulator";
-  const boatOk = s.auth.mode !== "none";
-  return (
-    <main className="main" style={{ overflowY: "auto" }}>
-      <div className="ob">
-        <div>
-          <h1>Your bot team, in this tab</h1>
-          <p>They run in your browser. Bring a model key, and give them computers if you like.</p>
-        </div>
-        <div className="crew" aria-label="The team">
-          {BOTS.map((b) => <span key={b}><Face name={b} size={20} />{b}</span>)}
-        </div>
-        <div className="steps2">
-          <section className="step" aria-label="Model key">
-            <div className="h"><span className="num">{keyOk ? <Check /> : "1"}</span>Model key<span className="tag">{keyOk ? (s.settings.mode === "emulator" ? "Dev emulator" : "Saved in this browser") : "Stays in this browser"}</span></div>
-            <small>Sent only to Anthropic, straight from this tab. Never to us. Encrypted here; "Forget key" wipes it.</small>
-            {!keyOk && <KeyForm />}
-          </section>
-          <section className="step" aria-label="Computers">
-            <div className="h"><span className="num">{boatOk ? <Check /> : "2"}</span>Computers<span className="tag">{boatOk ? (s.auth.mode === "owner" ? "Owner dev account" : "Signed in") : "Optional"}</span></div>
-            <small>Bots get real Linux machines with Chrome, in your own boat account. Without one, they can still plan, search and write notes.</small>
-            {!boatOk && <div className="fld" style={{ alignItems: "center" }}>
-              <button className="boatbtn" disabled={!s.config?.clientId || !pkce} onClick={() => pkce && signInBoat(pkce, setErr)}>Sign in with boat</button>
-              {!s.config?.clientId && <small style={{ margin: 0 }}>Not switched on yet.</small>}
-              {s.config?.ownerDev && <button className="btn sm" onClick={() => { try { localStorage.setItem("tablins.owner", "1"); } catch {} useOwnerDev(); }}>Use the owner dev account (local only)</button>}
-            </div>}
-            {err && <div className="err">{err}</div>}
-          </section>
-        </div>
-        <button className="btn pri" style={{ alignSelf: "flex-start", height: 34, padding: "0 16px" }} disabled={!keyOk} onClick={() => { set({ onboarded: true, status: Object.fromEntries(BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }])) as any }); }}>Start the team<Arrow /></button>
+      <div className="compbar">
+        <ModelChip />
+        <span className="grow" />
+        {busy && <button type="button" className="send stop" aria-label={`Stop ${bot}`} title="Stop" onClick={() => interrupt(bot)}><Stop /></button>}
+        <button className="send" aria-label="Send" disabled={!v.trim()} title="Send"><Send /></button>
       </div>
-    </main>
+    </form>
   );
 }
 
@@ -304,12 +197,19 @@ export function App() {
   const ready = useStore((s) => s.ready);
   const onboarded = useStore((s) => s.onboarded);
   const selected = useStore((s) => s.selected);
+  const [view, setView] = useState<{ section: SectionId } | null>(null);
   useVmSync();
+  useEffect(() => {
+    const open = (e: Event) => setView({ section: ((e as CustomEvent).detail as SectionId) ?? "models" });
+    const close = () => setView(null);
+    addEventListener(OPEN_SETTINGS, open); addEventListener(CLOSE_SETTINGS, close);
+    return () => { removeEventListener(OPEN_SETTINGS, open); removeEventListener(CLOSE_SETTINGS, close); };
+  }, []);
   if (!ready) return null;
   return (
     <div className="app">
       <Sidebar />
-      {onboarded ? (
+      {view ? <SettingsPage section={view.section} onSection={(section) => setView({ section })} onClose={() => setView(null)} /> : onboarded ? (
         <main className="main">
           <Header bot={selected} />
           <Feed bot={selected} />

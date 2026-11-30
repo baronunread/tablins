@@ -1,14 +1,14 @@
 // Chat items: text (Streamdown), approval cards, the live computer, link cards, screenshots, style copies, generated UI.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { get, useStore, statusOf, isActive, type FeedItem, type Step, botVmUsd } from "../store";
+import { get, isEmulator, useStore, statusOf, isActive, type FeedItem, type Step, botVmUsd } from "../store";
 import { decide } from "../perms";
 import { freshDesktop, pickStyle, sleepVm, wake, touch } from "../computer";
 import { submit } from "../runtime";
 import { UI } from "../jr";
 import { Face } from "./face";
 import { IconBtn } from "./ibtn";
-import { Arrow, Check, Chevron, Cross, Expand, External, Moon, Shrink } from "./icons";
+import { Arrow, Check, Chevron, Cross, Expand, External, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
@@ -314,26 +314,40 @@ export function Feed({ bot }: { bot: string }) {
   );
 }
 
-// [text, scripted]: the dev emulator only answers the scripted ones, so only those are offered in emulator mode.
-const SUGGEST: Record<string, [string, boolean][]> = {
-  "Chief of Staff": [["Plan and ship a bakery landing page with a public link.", true], ["Ask Scout to check unkernel.dev for news every Monday.", false], ["Which of my bots should do what?", false]],
-  Builder: [["Build a one-page site for Rosa's bakery and give me a link.", false], ["Make a landing page for a small yoga studio.", false], ["Show me what you can do on your computer.", false]],
-  Scout: [["Please research unkernel: search, read, and open it in a real browser for a screenshot.", true], ["Compare two static site hosts and show a table.", false], ["Find three recent posts about WebAssembly in the browser.", false]],
+// [title, what is sent, scripted, subtitle]: the dev emulator only answers the scripted ones, so only those are offered in emulator mode.
+const SUGGEST: Record<string, [string, string, boolean, string][]> = {
+  "Chief of Staff": [
+    ["Plan a bakery landing page", "Plan and ship a bakery landing page with a public link.", true, "Plans it, hands it to Builder, you get a public link."],
+    ["Weekly news watch", "Ask Scout to check unkernel.dev for news every Monday.", false, "Scout checks a site for you every Monday."],
+    ["Who does what?", "Which of my bots should do what?", false, "How the team would split your work."],
+  ],
+  Builder: [
+    ["A site for Rosa's bakery", "Build a one-page site for Rosa's bakery and give me a link.", false, "One page, live, with a public link."],
+    ["A yoga studio landing page", "Make a landing page for a small yoga studio.", false, "Calm and clean, ready to share."],
+    ["Show me your computer", "Show me what you can do on your computer.", false, "Watch Builder work on its own desktop."],
+  ],
+  Scout: [
+    ["Research unkernel", "Please research unkernel: search, read, and open it in a real browser for a screenshot.", true, "Searches, reads, and screenshots it in a real browser."],
+    ["Compare two static hosts", "Compare two static site hosts and show a table.", false, "A table with the sources."],
+    ["Recent WebAssembly posts", "Find three recent posts about WebAssembly in the browser.", false, "Three finds, with links."],
+  ],
 };
-const ABOUT: Record<string, string> = {
-  "Chief of Staff": "Plans the work and hands it to Builder or Scout.",
-  Builder: "Builds and ships sites on its own computer, with a live desktop.",
-  Scout: "Researches the web and drives a real Chrome on its own computer.",
+const ABOUT: Record<string, { role: string; does: [React.ReactNode, string][] }> = {
+  "Chief of Staff": { role: "Plans the work and hands it to Builder or Scout.", does: [[<IcList />, "Breaks a goal into a short plan"], [<IcHandoff />, "Hands tasks to Builder or Scout"], [<IcFile />, "Keeps notes in plan.md"]] },
+  Builder: { role: "Builds and ships sites on its own computer.", does: [[<IcCode />, "Writes and runs real code"], [<IcEnv />, "Works on its own Linux desktop you can watch"], [<IcLink />, "Gives you a public link"]] },
+  Scout: { role: "Researches the web and drives a real Chrome.", does: [[<IcSearch />, "Searches and reads pages"], [<IcGlobe />, "Opens sites in a real browser"], [<IcTable />, "Reports with tables and sources"]] },
 };
 function Empty({ bot }: { bot: string }) {
-  const emu = useStore((s) => s.settings.mode === "emulator");
-  const chips = (SUGGEST[bot] ?? []).filter(([, scripted]) => scripted || !emu);
+  const emu = useStore(isEmulator);
+  const cards = (SUGGEST[bot] ?? []).filter(([, , scripted]) => scripted || !emu);
+  const a = ABOUT[bot];
   return (
     <div className="empty">
-      <Face name={bot} size={44} />
+      <Face name={bot} size={64} />
       <b>{bot}</b>
-      <p>{ABOUT[bot]}</p>
-      <div className="chips">{chips.map(([t]) => <button key={t} className="chip" onClick={() => submit(bot, t)}>{t}</button>)}</div>
+      <p>{a?.role}</p>
+      <ul className="caps">{a?.does.map(([ic, t]) => <li key={t}>{ic}<span>{t}</span></li>)}</ul>
+      <div className="sugg" aria-label="Things to try">{cards.map(([title, text, , sub]) => <button key={title} className="sug" onClick={() => submit(bot, text)}><b>{title}</b><small>{sub}</small></button>)}</div>
     </div>
   );
 }
