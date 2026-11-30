@@ -112,7 +112,7 @@ function Header({ bot }: { bot: string }) {
     <header className="hd">
       <Face name={bot} size={24} />
       <b>{bot}</b>
-      <span className="st"><i className="dot" data-state={st.state} />{st.line}</span>
+      <span className="st"><i className="dot" data-state={st.state} /><span>{st.line}</span></span>
       <span className="sp">
         <span title="This bot's spend today: model tokens plus its computers">{usd(spend)} today</span>
         <Menu onAction={(v) => { if (v === "stop") interrupt(bot); if (v === "clear") { set((s) => ({ feeds: { ...s.feeds, [bot]: [] } })); resetConversations(); } }}>

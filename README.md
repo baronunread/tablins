@@ -23,3 +23,11 @@ The guest `busybox` (for routines) is not committed: put `busybox-static` (arm64
 Development uses emulate only, never a hand-written mock: `emulate/emulators/rules.ts` scripts the MVP scenario (Chief of Staff plans, Builder ships, Try styles, Scout researches). Boat calls are real in owner dev mode (`.dev.vars`, local only; anyone on your LAN can then drive the allowlisted boat actions).
 
 `worker/` is the Cloudflare Worker (pass-through, search/read with caps, waitlist on D1). Not deployed from here.
+
+## Notes from building it
+
+- boat's desktop and public pages send no COEP/CORP, so under `require-corp` they only load in `<iframe credentialless>` (Chromium). Verified live; Safari/Firefox support is not tested.
+- Under COOP `same-origin` the sign-in popup has no `window.opener`: the OAuth code returns over a `BroadcastChannel` (`public/auth/callback.js`).
+- Rules in emulate cannot read earlier tool results, so the model never names an id or URL: the `computer` tool resolves "main" or a style name itself, and clamps "copy N times" to what `GET /limits` allows.
+- Desktop URLs and tokens live in memory only. History, VM registry and spend are saved in IndexedDB without secrets.
+- Closing the tab sends `stop` for running VMs (keepalive fetch, best effort); VMs also carry a ~55 min boat ttl.

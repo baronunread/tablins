@@ -7,6 +7,7 @@ import { loadKey } from "./keys";
 import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
 import { BOT_DEFS } from "./bots";
 import { submit } from "./runtime";
+import { gate } from "./perms";
 
 const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tabots error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
 addEventListener("error", (e: any) => showErr(e.error ?? e.message));
@@ -28,7 +29,7 @@ async function init() {
 }
 void init();
 addEventListener("pagehide", () => stopAllOnClose());
-(window as any).tb = { get, submit };
+(window as any).tb = { get, set, submit, gate };
 
 class Boundary extends React.Component<{ children: any }, { e: any }> {
   state = { e: null as any };

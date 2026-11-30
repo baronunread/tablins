@@ -111,15 +111,16 @@ function LinkCard({ item, bot }: { item: Extract<FeedItem, { kind: "link" }>; bo
   const vm = useStore((s) => s.vms.find((v) => v.id === item.vmId));
   const hasForks = useStore((s) => (s.feeds[bot] ?? []).some((i) => i.kind === "forks"));
   const host = item.url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "");
-  const asleep = !vm || vm.state === "asleep" || vm.state === "deleting";
+  const gone = !vm || vm.state === "deleting";
+  const asleep = gone || vm.state === "asleep";
   return (
     <div className="link">
       <span className="thumb">{!asleep && <FramePreviewBox url={item.url} title={item.title} />}</span>
-      <div className="m"><span className="u" title={host}>{host}</span><small>{asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · live from ${bot}'s computer · public`}</small></div>
+      <div className="m"><span className="u" title={host}>{host}</span><small>{gone ? "Deleted. This link no longer works." : asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · live from ${bot}'s computer · public`}</small></div>
       <span className="r">
-        {asleep && vm && vm.state !== "deleting" && <button className="btn sm" onClick={() => void wake(vm)}>Wake</button>}
-        <a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>
-        {bot === "Builder" && !hasForks && vm && vm.label === "main" && <button className="btn sm" onClick={() => submit("Chief of Staff", "Try styles: show me a couple of other looks for the bakery site.")}>Try styles</button>}
+        {!gone && asleep && vm && <button className="btn sm" onClick={() => void wake(vm)}>Wake</button>}
+        {!gone && <a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>}
+        {!gone && bot === "Builder" && !hasForks && vm && vm.label === "main" && <button className="btn sm" onClick={() => submit("Chief of Staff", "Try styles: show me a couple of other looks for the bakery site.")}>Try styles</button>}
       </span>
     </div>
   );
@@ -155,7 +156,7 @@ function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
 function Forks({ item }: { item: Extract<FeedItem, { kind: "forks" }> }) {
   const vms = useStore((s) => s.vms);
   return (
-    <div style={{ width: "100%", display: "grid", gap: 6 }}>
+    <div style={{ width: "100%", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
       <div className="forks">
         {item.styles.map((st) => {
           const vm = vms.find((v) => v.id === st.vmId);

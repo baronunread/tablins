@@ -122,7 +122,7 @@ export async function adopt() {
     vms: s.vms.filter((v) => live.has(v.id) || (v.state === "deleting" && v.day === today())).map((v) => {
       if (v.state === "deleting") return v;
       const st = live.get(v.id).state;
-      return READY.includes(st) ? { ...v, state: "running" as const, runningSince: v.runningSince ?? Date.now(), lastUsed: Date.now() } : { ...v, state: "asleep" as const, runningSince: null };
+      return READY.includes(st) ? { ...v, state: "running" as const, runningSince: v.runningSince ?? Date.now(), lastUsed: Date.now() } : { ...v, state: "asleep" as const, runningSince: null, accruedSec: v.accruedSec + (v.runningSince ? (Math.max(v.lastUsed, v.runningSince) - v.runningSince) / 1000 + 30 : 0) };
     }),
   }));
 }
