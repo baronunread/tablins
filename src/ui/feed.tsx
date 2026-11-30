@@ -389,8 +389,9 @@ function Thought({ item }: { item: Extract<FeedItem, { kind: "thought" }> }) {
   );
 }
 
+const NO_ITEMS: FeedItem[] = [];
 export function Feed({ bot }: { bot: string }) {
-  const all = useStore((s) => s.feeds[bot] ?? []);
+  const all = useStore((s) => s.feeds[bot] ?? NO_ITEMS); // a stable empty list: a new [] on every read loops React forever
   const feeds = useStore((s) => s.feeds);
   // Hide a "pick one" line only when the copies it was about (the latest forks card before it) have been picked.
   const forks = Object.values(feeds).flat().filter((i) => i.kind === "forks");

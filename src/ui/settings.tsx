@@ -40,25 +40,32 @@ function ModelPicker() {
   const [all, setAll] = useState(false);
   const emu = useStore(isEmulator);
   const groups = modelGroups(creds, all, model);
-  const value = model ? `${model.provider}::${model.id}` : "";
   const cur = model && model.provider !== "emulator" ? findModel(model.provider, model.id) : undefined;
   if (emu) return <Row title="Dev emulator" desc="Scripted dev model: no key is used and no money is spent. Connect a provider below to use a real model." />;
   if (!groups.length) return <Row title="No model yet" desc="Connect a provider below and pick a model here." />;
-  const items = groups.flatMap((g) => g.models.map((m) => ({ value: `${g.provider.id}::${m.id}`, label: shortName(m) })));
+  // Option values are plain "m0", "m1"…: the select builds element ids from values and cuts them at ":" and "/", so model ids
+  // like "anthropic/claude-sonnet-5.5" all collided as one option and search could not filter them.
+  // A free twin of a paid model ("Nemotron 3 Ultra" and its ":free" variant) needs telling apart outside the Free group.
+  const free = (m: any) => m.id.endsWith(":free") || (m.cost && !m.cost.input && !m.cost.output);
+  const opts = groups.flatMap((g) => g.models.map((m) => ({ provider: g.provider.id, id: m.id, label: shortName(m) + (free(m) && !g.key.endsWith(":free") ? " · Free" : "") }))).map((o, i) => ({ ...o, value: "m" + i }));
+  // Grouped data: the select filters it by the search and hands the matches back to SelectList, which draws them below.
+  const items: any[] = []; let k = 0;
+  for (const g of groups) items.push({ type: "group", label: g.label, items: g.models.map(() => { const o = opts[k++]!; return { value: o.value, label: o.label }; }) });
+  const value = opts.find((o) => o.provider === model?.provider && o.id === model?.id)?.value ?? "";
   return (
     <>
       <Row title="Model" desc={cur ? (priceLabel(cur) || "Price not listed") : "Pick the model every bot uses."}>
-        <Select items={items} value={value} onValueChange={(v) => { const [p, ...rest] = String(v).split("::"); selectModel(p as ProviderId, rest.join("::")); }}>
+        <Select items={items} value={value} onValueChange={(v) => { const o = opts.find((x) => x.value === v); if (o) selectModel(o.provider as ProviderId, o.id); }}>
           <SelectTrigger className="sel wide" aria-label="Team model"><SelectValue placeholder="Pick a model" /><ChevronDown /></SelectTrigger>
           <SelectContent className="menu selc big" sideOffset={4} align="end">
             {all && <SelectInput aria-label="Search models" placeholder="Search models…" className="selsearch" />}
             <SelectEmpty className="selempty">No model matches.</SelectEmpty>
             <SelectList>
-              {groups.map((g) => (
-                <SelectGroup key={g.key}>
+              {(st: any) => (st.items ?? []).map((g: any) => (
+                <SelectGroup key={g.label}>
                   <SelectGroupLabel className="selgl">{g.label}</SelectGroupLabel>
-                  {g.models.map((m) => (
-                    <SelectItem key={m.id} value={`${g.provider.id}::${m.id}`} label={shortName(m)}><SelectItemText>{shortName(m)}</SelectItemText><SelectItemIndicator><Check /></SelectItemIndicator></SelectItem>
+                  {g.items.map((it: any) => (
+                    <SelectItem key={it.value} value={it.value} label={it.label}><SelectItemText>{it.label}</SelectItemText><SelectItemIndicator><Check /></SelectItemIndicator></SelectItem>
                   ))}
                 </SelectGroup>
               ))}

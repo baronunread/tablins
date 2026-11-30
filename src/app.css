@@ -142,8 +142,8 @@ a{color:inherit}
 .steps[open] summary svg{rotate:90deg}
 @media (hover:hover){.steps summary:hover{color:var(--fg)}}
 .steps ol{list-style:none;margin:5px 0 0 5px;padding:0 0 0 12px;border-left:1px solid var(--line);display:grid;gap:3px}
-.steps li{display:flex;align-items:baseline;gap:7px;min-width:0;overflow-wrap:anywhere}
-.steps li .mk{width:10px;height:10px;flex:none;align-self:center;display:grid;place-items:center}
+.steps li{display:flex;align-items:flex-start;gap:7px;min-width:0;overflow-wrap:anywhere}
+.steps li .mk{width:10px;height:10px;flex:none;margin-top:calc((1lh - 10px) / 2);display:grid;place-items:center} /* on the first line of a long step */
 .steps li .mk svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .steps li[data-state=run] .mk{border:1.5px solid var(--faint);border-top-color:transparent;border-radius:50%}
 .steps li[data-state=fail],.steps li[data-state=stopped]{color:var(--faint)}
@@ -158,6 +158,9 @@ a{color:inherit}
 .md h1,.md h2,.md h3{font-size:14.5px;margin:.7em 0 .2em}
 .md a{text-underline-offset:2px;text-decoration-color:var(--faint)}
 .md code{background:var(--sub);border-radius:5px;padding:1px 5px}
+/* Tables scroll sideways instead of squeezing words to one letter per line on phones. */
+.md table{display:block;max-width:100%;overflow-x:auto}
+.md th,.md td{overflow-wrap:normal;word-break:normal}
 .md pre{background:var(--sub);border-radius:10px;padding:10px 12px;overflow:auto;max-width:100%}
 .md pre code{background:none;padding:0}
 .md table{border-collapse:collapse}.md td,.md th{border:1px solid var(--line);padding:2px 8px}
@@ -510,3 +513,5 @@ a{color:inherit}
 }
 @media(max-width:760px){.sc .btn.quiet{margin-left:-10px}}
 .selsearch{flex:none}
+/* the search match inside a model name: bold, not the browser's yellow highlighter */
+.selc mark{background:none;color:var(--fg);font-weight:650}
