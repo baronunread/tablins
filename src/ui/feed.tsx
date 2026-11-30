@@ -300,7 +300,7 @@ const STALE = /\bpick (the one|one|a style)\b/i;
 /** Shown when a bot needs a computer and you are signed out of boat. Turns into a short confirmation once you sign in. */
 function SignInCard({ bot }: { bot: string }) {
   const mode = useStore((s) => s.auth.mode);
-  if (mode !== "none") return <div className="note">Signed in with boat. Ask {bot} to try again.</div>;
+  if (mode !== "none") return <div className="note">Signed in with boat. {bot} carries on.</div>;
   return (
     <div className="signc">
       <div className="signt"><b>{bot} needs a computer.</b> Sign in with boat to give it one. You pay boat directly.</div>

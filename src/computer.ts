@@ -183,11 +183,13 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
   };
 }
 
+/** Bots whose computer action failed because you are signed out of boat during the current turn. */
+export const needsSignin = new Set<string>();
+
 async function run(bot: string, a: any, signal: AbortSignal | undefined, background: boolean) {
   if (!boatReady()) {
-    const f = get().feeds[bot] ?? [];
-    if (!f.slice(-3).some((i) => i.kind === "signin")) pushFeed(bot, { kind: "signin" });
-    return fail("The user is not signed in with boat, so no computer can start. A Sign in with boat button is now in the chat: ask them to press it, then try again. Do not say the session expired.");
+    needsSignin.add(bot); // the chat shows a sign-in card after this turn, and the bot carries on once you sign in
+    return fail("The user is not signed in with boat, so no computer can start. A Sign in with boat button will appear under your reply, and you will be told to carry on as soon as they sign in. In one short sentence, ask them to sign in. Do not say the session expired.");
   }
   const need = (target?: string) => { const v = resolve(bot, target); if (!v) throw new Error(target ? `No computer called "${target}".` : "You have no computer yet. Use action create first."); return v; };
   switch (a.action) {

@@ -37,6 +37,7 @@ export function signInBoat(p: Pkce, onError: (m: string) => void): () => void {
     const expires = Date.now() + (Number(j.expires_in) || 3600) * 1000;
     set({ auth: { mode: "boat", token: j.access_token, since: Date.now(), expires } });
     try { sessionStorage.setItem(BOAT_KEY, JSON.stringify({ token: j.access_token, expires })); } catch {}
+    dispatchEvent(new Event("tablins:boat-signed-in"));
   });
   return w.stop;
 }

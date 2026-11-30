@@ -4,7 +4,8 @@ import { models, getModel, getApiKey, reconcileModel } from "./model";
 import { findModel, freeModels, type ProviderId } from "./providers";
 import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
-import { computerTool, limits, text, fail, sleepVm } from "./computer";
+import { computerTool, limits, text, fail, sleepVm, needsSignin } from "./computer";
+import { boatReady } from "./auth";
 import { deleteCred, loadCred, saveCred, type CredKind } from "./keys";
 import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
@@ -220,8 +221,19 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
     unsub(); unDecide(); unAsk(); o.signal?.removeEventListener("abort", onAbort);
     busy.delete(bot);
     if (get().status[bot].state === "thinking" || get().status[bot].state === "working") setStatus(bot, { state: "idle", line: "Idle" });
+    // The sign-in card goes after the bot's reply, and the bot waits for it.
+    if (needsSignin.delete(bot)) {
+      if (boatReady()) queueMicrotask(() => void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" })); // signed in mid-turn
+      else { pushFeed(bot, { kind: "signin" }); waitingSignin.add(bot); }
+    }
   }
 }
+
+// After you sign in with boat, every bot that asked for it carries on by itself.
+const waitingSignin = new Set<string>();
+if (typeof addEventListener === "function") addEventListener("tablins:boat-signed-in", () => {
+  for (const bot of [...waitingSignin]) { waitingSignin.delete(bot); void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" }); }
+});
 
 // A short plain-words label for a shell command, so the steps list reads like what happened.
 export function cmdLabel(cmd: string, target?: string): string {
