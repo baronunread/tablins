@@ -8,7 +8,7 @@ import { interrupt, resetConversations, selectModel, submit } from "../runtime";
 import { BOT_DEFS } from "../bots";
 import { Feed } from "./feed";
 import { Face } from "./face";
-import { Arrow, Check, ChevronDown, IcGear, Send, Stop } from "./icons";
+import { Arrow, Check, ChevronDown, IcGear, Send, Stop , Mark } from "./icons";
 import { syncTitle } from "../perms";
 import { boatApi } from "../boatapi";
 import { markAsleep } from "../computer";
@@ -89,7 +89,7 @@ function Sidebar() {
   useEffect(() => { syncTitle(needs.length); }, [needs.length]);
   return (
     <aside className="side">
-      <div className="top"><b>tablins</b><WherePill /></div>
+      <div className="top"><b className="brand"><Mark size={22} />tablins</b><WherePill /></div>
       <nav className="bots" aria-label="Your team">
         {BOTS.map((b) => {
           const st = statusOf({ ...get(), feeds, status }, b);
