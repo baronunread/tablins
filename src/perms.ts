@@ -14,6 +14,8 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
   const itemId = pushFeed(bot, { kind: "approval", perm, title, detail, status: "pending" });
   const prev = get().status[bot];
   setStatus(bot, { state: "needs", line: "Needs your OK" });
+  // The user is probably watching whoever handed the work over: bring them to the question.
+  if (get().status[get().selected]?.state === "idle") set({ selected: bot });
   notify(bot, title);
   try {
     await new Promise<void>((resolve, reject) => waiters.set(itemId, { resolve, reject, bot, itemId }));

@@ -128,7 +128,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         const ev = e.assistantMessageEvent;
         if (ev?.type === "text_delta") {
           buf += ev.delta;
-          if (!textId) textId = pushFeed(bot, { kind: "text", text: buf, streaming: true });
+          if (!textId) { stepsId = null; steps = []; textId = pushFeed(bot, { kind: "text", text: buf, streaming: true }); }
           else patchFeed(bot, textId, { text: buf });
         }
         const tc = e.message?.content?.find?.((c: any) => c.type === "toolCall" && c.name === "show_ui");
@@ -141,7 +141,6 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
           if (textId) { patchFeed(bot, textId, { streaming: false }); final = buf; }
           const u = m.usage; if (u) addSpend(bot, Number(u.cost?.total ?? 0), Number(u.input ?? 0), Number(u.output ?? 0));
           if (m.stopReason === "error" && m.errorMessage) pushFeed(bot, { kind: "note", text: "Model error: " + String(m.errorMessage).slice(0, 240) });
-          stepsId = null; steps = [];
         }
         break;
       }
@@ -194,7 +193,7 @@ function stepLabel(tool: string, a: any): string {
 export function submit(currentBot: string, input: string) {
   const to = mentionOf(input) ?? currentBot;
   const clean = to !== currentBot ? input.replace(/@(chief of staff|chief|builder|scout)\b\s*/i, "") : input;
-  if (to !== currentBot) set({ selected: to });
+  set({ selected: to });
   void send(to, clean);
 }
 export function interrupt(bot: string) {

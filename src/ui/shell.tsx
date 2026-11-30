@@ -22,7 +22,7 @@ const modelUsd = (s: ReturnType<typeof get>, bot?: string) => Object.entries(s.s
 // SWR keeps the "N computers on · $X today" line fresh; it ticks only while a computer is on, and pauses in a hidden tab.
 function useTotals() {
   const on = useStore(computersOn);
-  const { data } = useSWR("totals", () => { const s = get(); return { on: computersOn(s), boat: boatUsdToday(s), model: modelUsd(s) }; }, { refreshInterval: on > 0 ? 5000 : 0, isPaused: () => document.hidden, revalidateOnFocus: true });
+  const { data } = useSWR(["totals", on], () => { const s = get(); return { on: computersOn(s), boat: boatUsdToday(s), model: modelUsd(s) }; }, { refreshInterval: on > 0 ? 5000 : 0, isPaused: () => document.hidden, revalidateOnFocus: true });
   return data ?? { on: 0, boat: 0, model: 0 };
 }
 // Reconcile what boat says with what we think (a VM the TTL or boat stopped, or one removed elsewhere).
@@ -75,7 +75,8 @@ function WherePill() {
 function Sidebar() {
   const selected = useStore((s) => s.selected);
   const status = useStore((s) => s.status);
-  const needs = useStore((s) => [...pendingApprovals(s).map((a) => a.bot), ...pendingPicks(s).map((p) => p.bot)]);
+  const feeds = useStore((s) => s.feeds);
+  const needs = React.useMemo(() => { const st = get(); return [...pendingApprovals(st).map((a) => a.bot), ...pendingPicks(st).map((p) => p.bot)]; }, [feeds]);
   const t = useTotals();
   useEffect(() => { syncTitle(needs.length); }, [needs.length]);
   return (

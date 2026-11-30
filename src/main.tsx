@@ -8,6 +8,9 @@ import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
 import { BOT_DEFS } from "./bots";
 import { submit } from "./runtime";
 
+const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tabots error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
+addEventListener("error", (e: any) => showErr(e.error ?? e.message));
+addEventListener("unhandledrejection", (e: any) => showErr(e.reason));
 try { applyTheme(localStorage.getItem("tabots.theme") ?? "system"); } catch {}
 
 async function init() {
@@ -27,4 +30,9 @@ void init();
 addEventListener("pagehide", () => stopAllOnClose());
 (window as any).tb = { get, submit };
 
-createRoot(document.getElementById("root")!).render(<App />);
+class Boundary extends React.Component<{ children: any }, { e: any }> {
+  state = { e: null as any };
+  static getDerivedStateFromError(e: any) { return { e }; }
+  render() { return this.state.e ? <pre style={{ padding: 16, whiteSpace: "pre-wrap" }}>tabots hit an error: {String(this.state.e?.stack ?? this.state.e).slice(0, 800)}</pre> : this.props.children; }
+}
+createRoot(document.getElementById("root")!).render(<Boundary><React.Suspense fallback={<p style={{ padding: 16 }}>Loading…</p>}><App /></React.Suspense></Boundary>);

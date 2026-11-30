@@ -9,8 +9,9 @@ import { submit } from "../runtime";
 import { UI } from "../jr";
 
 export const FACE_COLORS = ["#2a9d8f", "#e9a23b", "#e76f51", "#6c63ff", "#2b8fd6", "#c2548a"];
+const SEED: Record<string, string> = { Scout: "Scout 2" };
 export const Face = ({ name, size = 32 }: { name: string; size?: number }) => (
-  <Facehash name={name} size={size} interactive={false} intensity3d="none" showInitial={false} variant="solid" colors={FACE_COLORS} className="face" style={{ borderRadius: Math.round(size / 4), flex: "none" }} />
+  <Facehash name={SEED[name] ?? name} size={size} interactive={false} intensity3d="none" showInitial={false} variant="solid" colors={FACE_COLORS} className="face" style={{ borderRadius: Math.round(size / 4), flex: "none" }} />
 );
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
