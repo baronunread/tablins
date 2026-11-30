@@ -30,4 +30,5 @@ Development uses emulate only, never a hand-written mock: `emulate/emulators/rul
 - Under COOP `same-origin` the sign-in popup has no `window.opener`: the OAuth code returns over a `BroadcastChannel` (`public/auth/callback.js`).
 - Rules in emulate cannot read earlier tool results, so the model never names an id or URL: the `computer` tool resolves "main" or a style name itself, and clamps "copy N times" to what `GET /limits` allows.
 - Desktop URLs and tokens live in memory only. History, VM registry and spend are saved in IndexedDB without secrets.
+- A fresh boat desktop is empty and white. After create the Computer tool writes ~/.config/boat/wallpaper.png (the desktop repaints on change) and opens Chrome on a welcome page, then on the site once a port is hosted (`openOnDesktop` in src/computer.ts).
 - Closing the tab sends `stop` for running VMs (keepalive fetch, best effort); VMs also carry a ~55 min boat ttl.

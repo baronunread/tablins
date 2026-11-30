@@ -96,7 +96,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
     return () => { dead = true; clearInterval(keep); setUrl(null); setLoaded(false); setReady(false); setOut(false); };
   }, [live, item.vmId, tries]);
   // The page of the desktop loads before its picture does; give the stream a moment before the cover fades.
-  useEffect(() => { if (!loaded) return; const t = setTimeout(() => { doneAt.current ??= Date.now(); setReady(true); }, 2200); return () => clearTimeout(t); }, [loaded]);
+  useEffect(() => { if (!loaded) return; const t = setTimeout(() => { doneAt.current ??= Date.now(); setReady(true); }, 6000); return () => clearTimeout(t); }, [loaded]);
   useEffect(() => { if (!ready) return; const t = setTimeout(() => setOut(true), 550); return () => clearTimeout(t); }, [ready]);
   const booting = !!vm && vm.state !== "asleep" && vm.state !== "deleting" && latest && !err && visible && !ready;
   useEffect(() => { if (!booting) return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [booting]);
@@ -105,7 +105,8 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const stage = vm.state === "starting" ? 0 : ready ? 2 : 1;
   const elapsed = fmtT((doneAt.current ?? now) - t0.current);
   const title = `${vm.bot}'s computer${vm.label !== "main" ? ` · ${vm.label}` : ""}`;
-  const meta = deleted ? "Deleted" : vm.state === "asleep" ? <>Asleep · <span className="tn">{usdf(usd)}</span> so far</> :
+  const compact = deleted || !latest; // an old or deleted computer is just its header, the live one is further down
+  const meta = deleted ? "Deleted" : !latest ? "Closed. The current desktop is further down." : vm.state === "asleep" ? <>Asleep · <span className="tn">{usdf(usd)}</span> so far</> :
     booting ? <>{STAGES[stage]} · <span className="tn">{elapsed}</span></> :
     <>Running · small · <span className="tn">$0.018/h</span> · <span className="tn">{usdf(usd)}</span> so far</>;
   let cover: React.ReactNode = null;
@@ -133,7 +134,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
           {running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}
         </span>
       </div>
-      <div className="cc-screen">
+      {!compact && <div className="cc-screen">
         {url && <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" onLoad={() => setLoaded(true)} />}
         <div className={"boot" + (out && !cover ? " out" : "")}>
           <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
@@ -141,7 +142,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
           {cover ?? stages}
           {!cover && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
