@@ -10,7 +10,7 @@
     "BOAT_API_BASE_ALT": "https://boat.dev/api/box/v1",
     "BOAT_AUTHORIZE_URL": "https://boat.dev/api/box/oauth2/authorize",
     "BOAT_TOKEN_URL": "https://boat.dev/api/box/oauth2/token",
-    "BOAT_CLIENT_ID": "",
+    "BOAT_CLIENT_ID": "boatapp_LafCTXVtQSxh5jOIKhzxkYq2",
     "LABEL": "tablins",
     // The landing page is on another origin and posts to /api/waitlist.
     "ALLOWED_ORIGINS": "https://tablins-site.baronunreadts.workers.dev"
