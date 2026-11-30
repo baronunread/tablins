@@ -189,6 +189,31 @@ a{color:inherit}
 .ap .acts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0 28px}
 
 /* The computer: a framed window. While it starts, a skeleton desktop with real stages; then it cross-fades to the live frame. */
+/* the floating desktop window */
+.floatlayer{position:fixed;inset:0;pointer-events:none;z-index:40}
+.floatwin{position:absolute;pointer-events:auto;border-radius:14px;box-shadow:var(--pop);background:var(--panel)}
+.floatwin.dragging{user-select:none}
+.floatwin .cc{max-width:none;box-shadow:none;background:transparent}
+.floatwin .cc-bar{cursor:grab}
+.floatwin.dragging .cc-bar{cursor:grabbing}
+.floatwin.min{width:280px}
+.floatwin.min button[aria-label="Pop out"],.floatwin.min button[aria-label="Put to sleep"]{display:none}
+/* minimised and on phones the title bar is one line: the cost is on the chat line already */
+.floatwin.min .cc-bar .m>span,.floatwin.phone .cc-bar .m>span{display:none}
+.floatwin.min .cc-bar .m b,.floatwin.phone .cc-bar .m b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.floatwin.min .cc-bar,.floatwin.phone .cc-bar{min-height:40px;padding-top:4px;padding-bottom:4px}
+.floatwin.min .cc-bar{padding-bottom:6px}
+.floatwin.max{left:12px;right:12px;top:12px;bottom:12px}
+.floatwin.max .cc{height:100%;display:flex;flex-direction:column}
+.floatwin.max .cc-screen{flex:1;aspect-ratio:auto}
+.floatwin.phone{left:8px;right:8px;top:auto;bottom:96px} /* above the message box, below the bot list */
+.floatwin.phone.min{left:auto;width:min(300px,calc(100% - 16px))}
+.fw-grip{position:absolute;right:3px;bottom:3px;width:14px;height:14px;cursor:nwse-resize;border-right:2px solid var(--faint);border-bottom:2px solid var(--faint);border-radius:0 0 6px 0;opacity:.6}
+.ccline{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);min-height:28px;max-width:100%}
+.ccline .m{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.ccline .m b{color:var(--fg);font-weight:550}
+.ccline .ccnote{color:var(--faint);white-space:nowrap}
+@media (prefers-reduced-motion:no-preference){.floatwin{animation:fadein .2s var(--ease) both}}
 .cc{width:100%;max-width:520px;border-radius:14px;background:var(--panel);box-shadow:var(--lift);padding:4px;transition:max-width .3s var(--ease)}
 .cc.wide{max-width:720px}
 .cc-bar{display:flex;align-items:center;gap:10px;padding:6px 6px 8px 8px;min-height:44px}

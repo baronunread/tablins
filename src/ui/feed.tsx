@@ -9,7 +9,8 @@ import { UI } from "../jr";
 import { Face } from "./face";
 import { BoatSignIn } from "./controls";
 import { IconBtn } from "./ibtn";
-import { Arrow, Check, Chevron, Cross, Expand, External, GitHubMark, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
+import { FloatWin } from "./floatwin";
+import { Arrow, Check, Chevron, Cross, Expand, External, GitHubMark, Minus, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
@@ -73,6 +74,7 @@ const usdf = (n: number) => "$" + n.toFixed(3);
 const STAGES = ["Starting the computer", "Opening a browser", "Ready"];
 // Desktops shown in their own window. One window per computer: popping out again focuses or reloads it, never a second one.
 const poppedOut = new Set<string>();
+const hiddenFloat = new Set<string>(); // computers whose floating window the user closed (this page load)
 function popOut(vmId: string, url: string, title: string) {
   const w = Math.min(1440, screen.availWidth - 80), h = Math.min(900, screen.availHeight - 80);
   const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
@@ -100,7 +102,9 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const usd = useStore((s) => (vm ? botVmUsd(s, vm.bot) : 0));
   const visible = useVisible();
   const [open, setOpen] = useState(true);
-  const [big, setBig] = useState(false);
+  const [big, setBig] = useState(false); // maximised floating window
+  const [mini, setMini] = useState(false); // minimised to its title bar
+  const [hidden, setHidden] = useState(() => hiddenFloat.has(item.vmId)); // closed: only the chat line shows
   const [popped, setPopped] = useState(() => poppedOut.has(item.vmId));
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -115,7 +119,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   // already up (a reload, coming back to the chat) goes straight to its desktop, with no stages and no 6 s wait.
   const boot = useRef(vm?.state === "starting" && Date.now() - item.at < 180000);
   const running = vm?.state === "running";
-  const live = latest && open && visible && running && !popped;
+  const live = latest && open && visible && running && !popped && !hidden;
   useEffect(() => {
     if (!live) { setUrl(null); setLoaded(false); setReady(false); setOut(false); return; }
     let dead = false;
@@ -136,6 +140,8 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const elapsed = fmtT((doneAt.current ?? now) - t0.current);
   const title = `${vm.bot}'s computer${vm.label !== "main" ? ` · ${vm.label}` : ""}`;
   const compact = deleted || !latest; // an old or deleted computer is just its header, the live one is further down
+  // The current computer opens in a floating window above the app; the chat keeps one line with a way back to it.
+  const floating = !compact && !hidden && !popped && vm.state !== "asleep";
   const meta = deleted ? "Deleted" : !latest ? "Closed. The current desktop is further down." : vm.state === "asleep" ? <>Asleep · <span className="tn">{usdf(usd)}</span> so far</> :
     booting ? <>{STAGES[stage]} · <span className="tn">{elapsed}</span></> :
     <>Running · small · <span className="tn">$0.018/h</span> · <span className="tn">{usdf(usd)}</span> so far</>;
@@ -143,6 +149,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   if (deleted) cover = <div className="msg2">This computer was deleted.</div>;
   else if (vm.state === "asleep") cover = <div className="msg2">Asleep. It wakes in a few seconds.<button className="btn sm" onClick={() => { setOpen(true); void wake(vm); }}>Wake it</button></div>;
   else if (!latest) cover = <div className="msg2">The current desktop is further down.</div>;
+  else if (hidden) cover = <div className="msg2">Window closed.<button className="btn sm" onClick={() => { hiddenFloat.delete(item.vmId); setHidden(false); }}>Show the desktop</button></div>;
   else if (popped) cover = <div className="msg2">Open in its own window.<button className="btn sm" onClick={() => { poppedOut.delete(item.vmId); setPopped(false); }}>Show here</button></div>;
   else if (!visible) cover = <div className="msg2">Paused while this tab is hidden.</div>;
   else if (err) cover = <div className="msg2">{err}<button className="btn sm" onClick={() => setTries(tries + 1)}>Try again</button></div>;
@@ -155,18 +162,20 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
       ))}
     </ol>
   );
-  return (
-    <div className={"cc" + (big ? " wide" : "")}>
+  const card = (
+    <div className={"cc" + (floating ? " infloat" : "")}>
       <div className="cc-bar">
         <Face name={vm.bot} size={28} />
         <div className="m"><b>{title}</b><span>{meta}</span></div>
         <span className="r">
           {live && url && <IconBtn label="Pop out" onClick={() => { popOut(item.vmId, url, title); setPopped(true); }}><PopOut /></IconBtn>}
-          {live && <IconBtn label={big ? "Shrink" : "Expand"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>}
+          {floating && <IconBtn label={mini ? "Restore" : "Minimise"} onClick={() => { setMini(!mini); setBig(false); }}>{mini ? <Expand /> : <Minus />}</IconBtn>}
+          {floating && !mini && <IconBtn label={big ? "Restore size" : "Maximise"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>}
           {running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}
+          {floating && <IconBtn label="Close the window" onClick={() => { hiddenFloat.add(item.vmId); setHidden(true); setBig(false); setMini(false); }}><Cross /></IconBtn>}
         </span>
       </div>
-      {!compact && <div className="cc-screen">
+      {!compact && <div className="cc-screen" hidden={mini}>
         {url && <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" onLoad={() => setLoaded(true)} />}
         <div className={"boot" + (out && !cover ? " out" : "")}>
           <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
@@ -176,6 +185,17 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
         </div>
       </div>}
     </div>
+  );
+  if (!floating) return card;
+  return (
+    <>
+      <div className="ccline">
+        <Face name={vm.bot} size={20} />
+        <span className="m"><b>{title}</b> · {meta}</span>
+        {mini || big ? <button className="btn sm" onClick={() => { setMini(false); setBig(false); }}>Show</button> : <span className="ccnote">In the window</span>}
+      </div>
+      <FloatWin mode={big ? "max" : mini ? "min" : "open"}>{card}</FloatWin>
+    </>
   );
 }
 

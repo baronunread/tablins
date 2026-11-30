@@ -7,6 +7,7 @@ export const Check = () => <I d={<path d="m3.5 8.5 3 3 6-7" />} />;
 export const Cross = () => <I d={<path d="m4 4 8 8M12 4l-8 8" />} />;
 export const Arrow = () => <I d={<path d="M3 8h10M9 4l4 4-4 4" />} />;
 export const Expand = () => <I d={<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />} />;
+export const Minus = () => <I d={<path d="M3.5 8h9" />} />;
 export const Shrink = () => <I d={<path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5 13.5 2.5M6.5 9.5l-4 4" />} />;
 export const Moon = () => <I d={<path d="M13 9.6A5.5 5.5 0 0 1 6.4 3 5.5 5.5 0 1 0 13 9.6Z" />} />;
 export const Play = () => <I d={<path d="M5 3.5v9l7-4.5-7-4.5Z" />} />;

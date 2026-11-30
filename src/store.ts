@@ -208,9 +208,13 @@ export function upsertVm(rec: Partial<VmRec> & { id: string }) {
   });
 }
 // Money for boat time: accrued seconds of running VMs today (a VM stops accruing while asleep).
-export const vmSeconds = (v: VmRec, now = Date.now()) => v.accruedSec + (v.runningSince ? (now - v.runningSince) / 1000 : 0);
-export const boatUsdToday = (s: State, now = Date.now()) => s.vms.filter((v) => v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
-export const botVmUsd = (s: State, bot: string, now = Date.now()) => s.vms.filter((v) => v.bot === bot && v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
+// Running costs grow with time, but a store selector must return the same value until the store changes, or React re-renders
+// forever. So the live figures read a clock that ticks every 2 s (and tells subscribers), never Date.now() directly.
+let clock = Date.now();
+if (typeof setInterval === "function") setInterval(() => { if (state.vms.some((v) => v.runningSince)) { clock = Date.now(); subs.forEach((f) => f()); } }, 2000);
+export const vmSeconds = (v: VmRec, now = clock) => v.accruedSec + (v.runningSince ? (now - v.runningSince) / 1000 : 0);
+export const boatUsdToday = (s: State, now = clock) => s.vms.filter((v) => v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
+export const botVmUsd = (s: State, bot: string, now = clock) => s.vms.filter((v) => v.bot === bot && v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
 export const computersOn = (s: State) => s.vms.filter((v) => v.state === "running" || v.state === "starting").length;
 export const pendingApprovals = (s: State) => Object.values(s.feeds).flat().filter((i) => i.kind === "approval" && i.status === "pending") as Extract<FeedItem, { kind: "approval" }>[];
 export const pendingHandovers = (s: State) => Object.values(s.feeds).flat().filter((i) => i.kind === "handover" && i.status === "waiting") as Extract<FeedItem, { kind: "handover" }>[];
