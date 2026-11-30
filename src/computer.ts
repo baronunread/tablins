@@ -4,7 +4,7 @@
 //  - desktop URLs and tokens live in memory only (never in history, never in tool text the model sees);
 //  - every create / fork / delete / public link goes through gate() first.
 import { boatApi, boatError, sleep, type R } from "./boatapi";
-import { gate, isTainted, untaint } from "./perms";
+import { gate, isTainted, untaint, waitForHandover } from "./perms";
 import { ensureBoat } from "./auth";
 import { get, set, pushFeed, patchFeed, upsertVm, setStatus, today, type VmRec } from "./store";
 
@@ -140,6 +140,7 @@ export DISPLAY=:0 GOOGLE_API_KEY=x GOOGLE_DEFAULT_CLIENT_ID=x GOOGLE_DEFAULT_CLI
 # the site if something answers on its port (a woken computer has no web server yet), else the welcome page
 URL=file:///home/user/.tablins/welcome.html
 [ -n "$PORT" ] && curl -fs -o /dev/null --max-time 2 "http://localhost:$PORT/" && URL="http://localhost:$PORT/"
+[ -n "$2" ] && URL="$2" # a page the user must sign in to (handover)
 # Chrome already open on this desktop: reuse its window (raise it, navigate the current tab) instead of opening another one.
 if wmctrl -l 2>/dev/null | grep -qi 'google-chrome\|chrome'; then
   wmctrl -x -a google-chrome 2>/dev/null || wmctrl -a Chrome
@@ -154,8 +155,8 @@ else
 fi
 echo "$URL" > ~/.tablins/last-url`;
 const sitePort = new Map<string, number>(); // the port each computer serves its site on, once known
-export async function openOnDesktop(id: string, port: number | null, bot: string) {
-  const cmd = `mkdir -p ~/.tablins && cat > ~/.tablins/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tablins/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tablins/open.sh '${port ?? ""}' >/dev/null 2>&1 < /dev/null &); echo ok`;
+export async function openOnDesktop(id: string, port: number | null, bot: string, url?: string) {
+  const cmd = `mkdir -p ~/.tablins && cat > ~/.tablins/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tablins/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tablins/open.sh '${port ?? ""}' '${(url ?? "").replace(/'/g, "%27")}' >/dev/null 2>&1 < /dev/null &); echo ok`;
   try { await boatApi("commands", { id, command: cmd, timeoutSeconds: 15 }); } catch {}
 }
 
@@ -167,11 +168,12 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
     name: "computer",
     label: "Computer",
     description:
-      "Your own Linux computer (a boat VM) with Chrome. Actions: create; exec {command, target?, timeoutSec?}; desktop (show its live screen in the chat); host {port, public, title} (a link anyone can open when public); read_image {path} (show a PNG from the computer); limits; stop; resume; delete {target}; fork_styles {styles:[names], port} (stop it, copy it once per style within the account limit, and publish each copy). Never invent ids or URLs: say 'main' or a style name as target.",
+      "Your own Linux computer (a boat VM) with Chrome. Actions: create; exec {command, target?, timeoutSec?}; desktop (show its live screen in the chat); host {port, public, title} (a link anyone can open when public); read_image {path} (show a PNG from the computer); limits; stop; resume; delete {target}; fork_styles {styles:[names], port} (stop it, copy it once per style within the account limit, and publish each copy); handover {reason, url?} (when a site needs the user to sign in, solve a captcha or pay: opens url on your desktop, gives the user the desktop and waits until they press done). Never invent ids or URLs: say 'main' or a style name as target.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["create", "exec", "desktop", "host", "read_image", "limits", "stop", "resume", "delete", "fork_styles"] },
+        action: { type: "string", enum: ["create", "exec", "desktop", "host", "read_image", "limits", "stop", "resume", "delete", "fork_styles", "handover"] },
+        reason: { type: "string" }, url: { type: "string" },
         command: { type: "string" }, target: { type: "string" }, timeoutSec: { type: "number" },
         port: { type: "number" }, public: { type: "boolean" }, title: { type: "string" }, path: { type: "string" },
         styles: { type: "array", items: { type: "string" } },
@@ -306,9 +308,32 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const ok = await removeVm(v.id);
       return ok ? text("Deleted.") : fail("boat could not delete it.");
     }
+    case "handover": return handover(bot, a, signal, background);
     case "fork_styles": return forkStyles(bot, a, signal, background);
     default: return fail("unknown action");
   }
+}
+
+// Hand the desktop to the user: wake it, open the page, make sure the live desktop is the latest computer card in this chat, then
+// put a handover card under it and wait. The user signs in on the desktop (we never see the keys they type) and presses I'm done.
+async function handover(bot: string, a: any, signal: AbortSignal | undefined, background: boolean) {
+  if (background) return fail("A background run cannot hand over the browser: nobody is there. Say what you need and stop.");
+  const reason = String(a.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!reason) return fail("reason is required: say in a few words what the user needs to do.");
+  let url: string | undefined;
+  if (a.url) { // only a web page; shown to the user on the card, so a made-up address cannot hide
+    try { const u = new URL(String(a.url)); if (u.protocol === "https:" || u.protocol === "http:") url = u.href; } catch {}
+    if (!url) return fail("url must be a full http or https address.");
+  }
+  const v = need2(bot);
+  await wake(v, signal);
+  void openOnDesktop(v.id, sitePort.get(v.id) ?? null, bot, url);
+  const last = [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "computer");
+  if (!last || (last.kind === "computer" && last.vmId !== v.id)) pushFeed(bot, { kind: "computer", vmId: v.id });
+  const id = pushFeed(bot, { kind: "handover", vmId: v.id, reason, ...(url ? { url } : {}), status: "waiting" });
+  try { await waitForHandover(bot, id, reason); } catch (e: any) { return fail(String(e?.message ?? "The user cancelled the handover.")); }
+  touch(v.id);
+  return text("The user is done. Continue.");
 }
 
 // Copy the main computer once per style: stop it first (a fork of a running VM uses an older snapshot), fork the stopped

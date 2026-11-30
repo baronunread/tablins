@@ -30,7 +30,7 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
     await new Promise<void>((resolve, reject) => waiters.set(itemId, { resolve, reject, bot, itemId }));
   } finally {
     waiters.delete(itemId);
-    if (get().status[bot].state === "needs") setStatus(bot, { state: "working", line: prev?.line ?? "Working" });
+    if (get().status[bot]?.state === "needs") setStatus(bot, { state: "working", line: prev?.line ?? "Working" });
   }
 }
 
@@ -54,13 +54,38 @@ export function decide(bot: string, itemId: string, choice: "allow" | "always" |
 // Stop/interrupt: every open question of that bot is cancelled (not refused).
 export function denyAll(bot: string) {
   for (const w of [...waiters.values()]) if (w.bot === bot) decide(bot, w.itemId, "cancel");
+  for (const w of [...handovers.values()]) if (w.bot === bot) endHandover(bot, w.itemId, "cancel");
+}
+
+// ---- handover: the bot gave you its desktop and waits until you press "I'm done" (or Cancel, or you stop the bot) ----------------
+// Not an approval (nothing is being allowed), so it has its own waiters; the card is a "handover" feed item.
+const handovers = new Map<string, Waiter>();
+/** Waits for the user. Pushes nothing itself: the caller already put the card in the chat. Resolves on done, rejects on cancel. */
+export async function waitForHandover(bot: string, itemId: string, title: string): Promise<void> {
+  const prev = get().status[bot];
+  setStatus(bot, { state: "needs", line: "Needs you" });
+  const there = get().status[get().selected];
+  if (there?.state === "idle" || there?.line.startsWith("Waiting on")) set({ selected: bot });
+  notify(bot, title);
+  try {
+    await new Promise<void>((resolve, reject) => handovers.set(itemId, { resolve, reject, bot, itemId }));
+  } finally {
+    handovers.delete(itemId);
+    if (get().status[bot]?.state === "needs") setStatus(bot, { state: "working", line: prev?.state === "needs" ? "Working" : prev?.line ?? "Working" });
+  }
+}
+export function endHandover(bot: string, itemId: string, choice: "done" | "cancel") {
+  const w = handovers.get(itemId);
+  if (!w) return;
+  patchFeed(bot, itemId, { status: choice === "done" ? "done" : "cancelled" });
+  if (choice === "done") w.resolve(); else w.reject(new Denied("The user cancelled the handover."));
 }
 export const hasOpenApproval = (bot: string) => [...waiters.values()].some((w) => w.bot === bot);
 
 // ---- needs-you inbox: count in the tab title + a browser notification ---------------------------------------
 const baseTitle = "tablins";
 export function syncTitle(n: number) { document.title = n > 0 ? `(${n}) ${baseTitle}` : baseTitle; }
-function notify(bot: string, title: string) {
+export function notify(bot: string, title: string) {
   try {
     if (document.visibilityState === "visible" && document.hasFocus()) return;
     if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(`${bot} needs you`, { body: title, tag: "tablins-needs" });

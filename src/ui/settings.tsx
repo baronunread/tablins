@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Select, SelectContent, SelectEmpty, SelectGroup, SelectGroupLabel, SelectInput, SelectItem, SelectItemIndicator, SelectItemText, SelectList, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { PERM_LABELS, boatUsdToday, computersOn, isEmulator, resetAll, set, useStore, type PermMode, type PermType } from "../store";
+import { PERM_LABELS, boatUsdToday, computersOn, get, isEmulator, resetAll, set, useBots, useStore, type PermMode, type PermType } from "../store";
 import { disconnectProvider, resetConversations, selectModel } from "../runtime";
 import { PROVIDERS, findModel, modelGroups, priceLabel, shortName, type ProviderId } from "../providers";
 import { askNotifications } from "../perms";
@@ -13,13 +13,17 @@ import { connectGithub, disconnectGithub } from "../github";
 import { BoatMark, BoatSignIn, ConfirmBtn, Pick, type SectionId } from "./controls";
 import { ProviderConnect, useProviderStatus } from "./connect";
 import { applyTheme, theme } from "./theme";
-import { Back, Check, ChevronDown, External, GitHubMark, IcEnv, IcModels, IcShield, IcSliders } from "./icons";
+import { Back, Check, ChevronDown, External, GitHubMark, IcEnv, IcMemory, IcModels, IcShield, IcSkill, IcSliders } from "./icons";
+import { MEM_CAP, setText, textOf, TEAM } from "../memory";
+import { MAX_SKILLS, discover, install, type Found } from "../skills";
 
 const usd = (n: number) => "$" + (n < 0.1 ? n.toFixed(3) : n.toFixed(2));
 export const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "models", label: "Models", icon: <IcModels /> },
   { id: "environments", label: "Environments", icon: <IcEnv /> },
   { id: "permissions", label: "Permissions", icon: <IcShield /> },
+  { id: "memory", label: "Memory", icon: <IcMemory /> },
+  { id: "skills", label: "Skills", icon: <IcSkill /> },
   { id: "general", label: "General", icon: <IcSliders /> },
 ];
 
@@ -215,6 +219,111 @@ function Permissions() {
     </Card>
   );
 }
+// ---- Memory ---------------------------------------------------------------------------------------------------------------------
+const when = (at: number) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** One memory as an editable text (one "- fact" per line), saved when you leave the box, with its earlier versions to restore. */
+function MemEditor({ scope, title, desc }: { scope: string; title: string; desc: string }) {
+  const saved = useStore((s) => textOf(s.memory, scope));
+  const history = useStore((s) => s.memory.history);
+  const [v, setV] = useState(saved);
+  useEffect(() => { setV(saved); }, [saved]); // a bot may change it while this is open
+  const old = history.map((h, i) => ({ ...h, i })).filter((h) => h.scope === scope).reverse();
+  const save = () => { if (v !== saved) set((s) => ({ memory: setText(s.memory, scope, v) })); };
+  return (
+    <div className="srow stack">
+      <div className="st"><div className="stt">{title}</div><div className="std">{desc}</div></div>
+      <div className="memed">
+        <textarea className="in memta" rows={4} value={v} maxLength={MEM_CAP} aria-label={`${title} memory`} placeholder="Nothing remembered yet. One fact per line." onChange={(e) => setV(e.target.value)} onBlur={save} />
+        <div className="memfoot">
+          <small className="mut tn">{v.length.toLocaleString("en")} of {MEM_CAP.toLocaleString("en")} characters</small>
+          {old.length > 0 && <Pick label={`${title} history`} width={200} value="" onChange={(i) => { const h = history[Number(i)]; if (h) set((s) => ({ memory: setText(s.memory, scope, h.text) })); }}
+            options={[["", `History (${old.length})`], ...old.map((h): [string, string] => [String(h.i), `${when(h.at)} · ${h.text.replace(/^- /, "").replace(/\s+/g, " ").slice(0, 28)}`])]} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+function MemorySection() {
+  const bots = useBots();
+  return (
+    <>
+      <section className="scard-w"><h2>Team memory</h2><p className="sintro">Facts every bot sees. A bot adds to it with remember, or you write here. Restoring an old version keeps the current one in History too.</p>
+        <div className="scard"><MemEditor scope={TEAM} title="Shared by the team" desc="Preferences and decisions for all bots." /></div>
+      </section>
+      <section className="scard-w"><h2>Each bot</h2><p className="sintro">What one bot remembers across chats. Only that bot sees it.</p>
+        <div className="scard">{bots.map((b) => <MemEditor key={b} scope={b} title={b} desc="Kept across chats." />)}</div>
+      </section>
+    </>
+  );
+}
+
+// ---- Skills ---------------------------------------------------------------------------------------------------------------------
+function Skills() {
+  const skills = useStore((s) => s.skills);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [pick, setPick] = useState<Set<string>>(new Set());
+  const find = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(""); setNote(""); setFound(null);
+    if (!input.trim()) return;
+    setBusy(true);
+    try {
+      const f = await discover(input);
+      setFound(f);
+      setPick(new Set(f.filter((x) => !x.skip).slice(0, Math.max(0, MAX_SKILLS - get().skills.length)).map((x) => x.path))); // a big repo is not all ticked: only as many as still fit
+    } catch (x: any) { setErr(String(x?.message ?? x)); }
+    setBusy(false);
+  };
+  const add = () => {
+    const chosen = (found ?? []).filter((f) => pick.has(f.path) && !f.skip).map((f) => ({ name: f.name, description: f.description, body: f.body, source: f.source }));
+    const r = install(get().skills, chosen);
+    set({ skills: r.skills });
+    setNote(`Installed ${chosen.length - r.dropped}.${r.dropped ? ` ${r.dropped} not added: the limit is ${MAX_SKILLS} skills.` : ""}`);
+    setFound(null); setInput("");
+  };
+  return (
+    <>
+      <Card title="Add skills" intro="A skill is a folder with a SKILL.md that tells bots how to do one kind of task. Paste a GitHub address; nothing is run, only the text is read.">
+        <div className="srow stack">
+          <form className="skform" onSubmit={find}>
+            <input className="in" value={input} onChange={(e) => setInput(e.target.value)} aria-label="Skill address" placeholder="owner/repo or a GitHub link" spellCheck={false} />
+            <button className="btn pri" disabled={busy || !input.trim()}>{busy ? "Looking…" : "Find skills"}</button>
+          </form>
+          <small className="mut">Also works with an npx skills add line. Up to {MAX_SKILLS} skills, 30 KB each.</small>
+          {err && <div className="err" role="alert">{err}</div>}
+          {note && <div className="okline" role="status">{note}</div>}
+          {found && (
+            <div className="found" role="group" aria-label="Skills found">
+              {found.map((f) => (
+                <label key={f.path} className="fnd" data-off={!!f.skip}>
+                  <input type="checkbox" disabled={!!f.skip} checked={pick.has(f.path) && !f.skip} onChange={(e) => setPick((p) => { const n = new Set(p); if (e.target.checked) n.add(f.path); else n.delete(f.path); return n; })} />
+                  <span><b>{f.name}</b><small>{f.skip ? f.skip : f.description || "No description."}</small></span>
+                </label>
+              ))}
+              <div className="fndact">
+                <button className="btn pri sm" disabled={![...pick].length} onClick={add}>Install {pick.size ? pick.size : ""}</button>
+                <button className="btn quiet sm" onClick={() => setFound(null)}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Card>
+      <Card title={`Installed (${skills.length} of ${MAX_SKILLS})`}>
+        {skills.length === 0 && <Row title="No skills yet" desc="Every bot sees the list and loads a skill when a task fits it." />}
+        {skills.map((k) => (
+          <Row key={k.name} title={k.name} desc={<><span className="skd">{k.description || "No description."}</span><span className="skfrom">{k.source}</span></>}>
+            <button className="btn quiet sm bad" onClick={() => set((s) => ({ skills: s.skills.filter((x) => x.name !== k.name) }))}>Remove</button>
+          </Row>
+        ))}
+      </Card>
+    </>
+  );
+}
+
 function General() {
   const [th, setTh] = useState(theme());
   const [notif, setNotif] = useState(typeof Notification !== "undefined" ? Notification.permission : "denied");
@@ -255,6 +364,8 @@ export function SettingsPage({ section, onSection, onClose }: { section: Section
           {section === "models" && <Models />}
           {section === "environments" && <Environments />}
           {section === "permissions" && <Permissions />}
+          {section === "memory" && <MemorySection />}
+          {section === "skills" && <Skills />}
           {section === "general" && <General />}
         </div></div>
       </div>

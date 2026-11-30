@@ -6,7 +6,7 @@ import { makePkce, signInBoat, useOwnerDev, type Pkce } from "../auth";
 import { Check, ChevronDown } from "./icons";
 
 export const OPEN_SETTINGS = "tablins:settings";
-export type SectionId = "models" | "environments" | "permissions" | "general";
+export type SectionId = "models" | "environments" | "permissions" | "memory" | "skills" | "general";
 export const openSettings = (section?: SectionId) => dispatchEvent(new CustomEvent(OPEN_SETTINGS, { detail: section }));
 
 /** A small right-aligned select for a handful of fixed options. */

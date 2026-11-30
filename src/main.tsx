@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./ui/shell";
-import { get, load, set, BOTS } from "./store";
+import { get, load, set, allBots } from "./store";
 import { loadConfig, refreshBoat, restoreBoat, useOwnerDev } from "./auth";
 import { saveSecret } from "./keys";
 import { listCreds } from "./keys";
@@ -10,8 +10,8 @@ import { probe } from "./probe";
 import { restoreGithub } from "./github";
 import { isStaleChunk, offerReload } from "./stale";
 import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
-import { BOT_DEFS } from "./bots";
-import { preferFreeIfNeeded, submit } from "./runtime";
+import { taglineOf } from "./bots";
+import { preferFreeIfNeeded, promptFor, submit, toolsFor } from "./runtime";
 import { gate } from "./perms";
 
 const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tablins error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
@@ -30,13 +30,13 @@ async function init() {
   // Owner dev mode is only offered by the local dev Worker; remember the choice on this device.
   try { if (get().config?.ownerDev && localStorage.getItem("tablins.owner") === "1") useOwnerDev(); } catch {}
   // Without a key a returning user still sees their chats; the composer asks for a key.
-  if (get().onboarded) set({ status: Object.fromEntries(BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }])) as any });
+  if (get().onboarded) set({ status: Object.fromEntries(allBots().map((b) => [b, { state: "idle", line: taglineOf(b) }])) as any });
   startIdleWatcher();
   await adopt();
 }
 void init();
 addEventListener("pagehide", () => stopAllOnClose());
-(window as any).tb = { get, set, submit, gate, probe, boat: { refreshBoat, restoreBoat, saveSecret } }; // dev/test hooks
+(window as any).tb = { get, set, submit, gate, probe, toolsFor, promptFor, boat: { refreshBoat, restoreBoat, saveSecret } }; // dev/test hooks
 
 class Boundary extends React.Component<{ children: any }, { e: any }> {
   state = { e: null as any };

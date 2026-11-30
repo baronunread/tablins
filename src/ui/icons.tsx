@@ -35,3 +35,6 @@ export const IcHandoff = () => <I d={<path d="M3 5h8.5M9 2.5 11.5 5 9 7.5M13 11H
 export const IcKey = () => <I d={<><circle cx="5.5" cy="10.5" r="2.5" /><path d="M7.4 8.6 13 3M11 5l1.5 1.5" /></>} />;
 export const IcBell = () => <I d={<path d="M4 11V7.5a4 4 0 1 1 8 0V11l1 1.5H3L4 11ZM6.5 14h3" />} />;
 export const IcSparkle = () => <I d={<path d="M8 2.5 9.3 6.7 13.5 8 9.3 9.3 8 13.5 6.7 9.3 2.5 8 6.7 6.7 8 2.5Z" />} />;
+export const IcPlus = () => <I d={<path d="M8 3v10M3 8h10" />} />;
+export const IcMemory = () => <I d={<><path d="M4 2.5h6.5L13 5v8.5H4v-11Z" /><path d="M6.5 7h4M6.5 9.5h4M6.5 12h2" /></>} />;
+export const IcSkill = () => <I d={<path d="M8 2.5 2.5 5.5 8 8.5l5.5-3L8 2.5ZM2.5 8.5 8 11.5l5.5-3M2.5 11.5 8 14.5l5.5-3" />} />;

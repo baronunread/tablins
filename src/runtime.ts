@@ -2,7 +2,9 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { models, getModel, getApiKey, reconcileModel } from "./model";
 import { findModel, freeModels, type ProviderId } from "./providers";
-import { BOT_DEFS, botNames, mentionOf } from "./bots";
+import { BOT_DEFS, MEMORY_HINT, customSystem, mention, nameError } from "./bots";
+import { forget, memoryBlock, remember, TEAM as TEAM_SCOPE, OUTSIDE } from "./memory";
+import { skillsBlock } from "./skills";
 import { catalogPrompt, showUiSchema } from "./jr";
 import { computerTool, limits, text, fail, sleepVm, needsSignin } from "./computer";
 import { boatReady } from "./auth";
@@ -11,8 +13,8 @@ import { deleteCred, loadCred, saveCred, type CredKind } from "./keys";
 import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval, taint, untaint, isTainted } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
-import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, isEmulator, BOTS, type FeedItem, type Step } from "./store";
-import { kvGet, kvSet } from "./db";
+import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, isEmulator, allBots, customOf, removeState, renameState, type CustomBot, type FeedItem, type Step } from "./store";
+import { kvDel, kvGet, kvSet } from "./db";
 import { githubTool } from "./github";
 
 const agents = new Map<string, Agent>();
@@ -39,13 +41,15 @@ export function toolsFor(bot: string, bg = false): any[] {
   const webWrapped = (t: any) => ({ ...t, async execute(id: string, a: any, s?: AbortSignal) {
     try { await gate(bot, "web", "wants to read the web", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); taint(bot); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
   } });
+  // Who this bot may hand work to: Builder and Scout, and your own bots that have tools (a bot with no tools can only write notes).
+  const targets = ["Builder", "Scout", ...get().custom.filter((c) => c.tools.length && c.name !== bot).map((c) => c.name)].filter((n) => n !== bot);
   const handoff = {
-    name: "handoff", label: "Hand off", description: "Give a task to a teammate and wait for their reply. to is Builder or Scout.",
-    parameters: { type: "object", properties: { to: { type: "string", enum: ["Builder", "Scout"] }, task: { type: "string" } }, required: ["to", "task"] },
+    name: "handoff", label: "Hand off", description: `Give a task to a teammate and wait for their reply. to is one of: ${targets.join(", ")}.`,
+    parameters: { type: "object", properties: { to: { type: "string", enum: targets }, task: { type: "string" } }, required: ["to", "task"] },
     executionMode: "sequential",
     async execute(_id: string, a: { to: string; task: string }, signal?: AbortSignal) {
       try {
-        if (!botNames.includes(a.to) || a.to === bot) return fail("Unknown teammate.");
+        if (!targets.includes(a.to) || !allBots().includes(a.to)) return fail("Unknown teammate.");
         await gate(bot, "bots", `wants to message ${a.to}`, a.task, { background: bg });
         const note = { kind: "handoff" as const, from: bot, to: a.to, task: a.task };
         pushFeed(bot, note); pushFeed(a.to, note);
@@ -71,7 +75,7 @@ export function toolsFor(bot: string, bg = false): any[] {
     parameters: { type: "object", properties: { bot: { type: "string" }, cron: { type: "string" }, task: { type: "string" } }, required: ["bot", "cron", "task"] }, executionMode: "sequential",
     async execute(_id: string, a: { bot: string; cron: string; task: string }) {
       try {
-        if (!botNames.includes(a.bot) || !/^(\S+\s+){4}\S+$/.test(a.cron)) return fail("Bad bot or cron expression.");
+        if (!allBots().includes(a.bot) || !/^(\S+\s+){4}\S+$/.test(a.cron)) return fail("Bad bot or cron expression.");
         await gate(bot, "schedule", "wants to schedule a routine", `${a.bot}: ${a.task} (${a.cron}). Only runs while this tab is open.`, { background: bg });
         await addRoutine({ bot: a.bot, cron: a.cron, task: a.task }, (b, t) => void send(b, `[routine] ${t}`, { background: true }));
         return text("Scheduled. It runs while this tab is open.");
@@ -80,21 +84,79 @@ export function toolsFor(bot: string, bg = false): any[] {
   };
   const showUi = { name: "show_ui", label: "Show UI", description: "Render a small UI card for the user. Input is a json-render spec.", parameters: showUiSchema(), executionMode: "sequential", async execute() { return text("ui shown"); } };
   const files = [wrap(bot, "files", lin.read_file, bg), wrap(bot, "files", lin.write_file, bg)];
-  switch (bot) {
-    case "Chief of Staff": return [...files, handoff, checkLimits, schedule, githubTool(bot, { background: bg })];
-    case "Builder": return [computerTool(bot, { background: bg }), githubTool(bot, { background: bg }), ...files];
-    default: return [webWrapped(web.web_search), webWrapped(web.read_page), computerTool(bot, { background: bg }), ...files, showUi];
+  // Memory and skills: for every bot. Memory is local, so nothing here asks; a background run may only change its own memory.
+  const mem = [{
+    name: "remember", label: "Remember", description: "Save one short lasting fact. shared: true saves it in the team memory every bot sees; otherwise only you keep it.",
+    parameters: { type: "object", properties: { fact: { type: "string" }, shared: { type: "boolean" } }, required: ["fact"] }, executionMode: "sequential",
+    async execute(_id: string, a: { fact: string; shared?: boolean }) {
+      if (a.shared && bg) return fail("A background run can only change your own memory.");
+      const scope = a.shared ? TEAM_SCOPE : bot;
+      const r = remember(get().memory, scope, String(a.fact ?? "").slice(0, 400), isTainted(bot)); // text read on the web is marked, so it is never mistaken for the user's own words
+      if (r.ok) set({ memory: r.mem });
+      return r.ok ? text(r.msg + (isTainted(bot) ? ` (marked "${OUTSIDE.trim()}")` : "")) : fail(r.msg);
+    },
+  }, {
+    name: "forget", label: "Forget", description: "Remove every remembered line that contains this text, from your memory and the team's.",
+    parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, executionMode: "sequential",
+    async execute(_id: string, a: { text: string }) {
+      const r = forget(get().memory, bg ? [bot] : [bot, TEAM_SCOPE], String(a.text ?? ""));
+      if (r.n) set({ memory: r.mem });
+      return text(r.n ? `Forgot ${r.n} line${r.n > 1 ? "s" : ""}.` : "Nothing matched.");
+    },
+  }];
+  const loadSkill = {
+    name: "load_skill", label: "Load skill", description: "Read the instructions of an installed skill, by name.",
+    parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, executionMode: "sequential",
+    async execute(_id: string, a: { name: string }) {
+      const k = get().skills.find((x) => x.name.toLowerCase() === String(a.name ?? "").trim().toLowerCase()); // installed by the user, so reading it does not taint
+      return k ? text(k.body) : fail(`No skill called "${a.name}". Installed: ${get().skills.map((x) => x.name).join(", ") || "none"}.`);
+    },
+  };
+  const common = [...mem, ...(get().skills.length ? [loadSkill] : [])];
+  const c = customOf(bot);
+  if (c) {
+    const has = (t: CustomBot["tools"][number]) => c.tools.includes(t), web2 = has("computer") || has("web");
+    const nameIt = {
+      name: "name_yourself", label: "Name yourself", description: "Pick your name (1 to 3 words, unique, not Chief of Staff, Builder or Scout). Call it once, first, based on your first task.",
+      parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, executionMode: "sequential",
+      async execute(_id: string, a: { name: string }) {
+        const nm = String(a.name ?? "").trim(), err = nameError(nm, allBots().filter((n) => n !== bot));
+        if (err) return fail(err + " Pick another name.");
+        pendingName.set(bot, nm); // applied when this turn ends: the chat and status of this turn still belong to the old name
+        return text(`Named. From now on you are ${nm}. Carry on with the task.`);
+      },
+    };
+    return [...files, ...(c.named ? [] : [nameIt]), ...(web2 ? [webWrapped(web.web_search), webWrapped(web.read_page), computerTool(bot, { background: bg })] : []), ...(has("github") ? [githubTool(bot, { background: bg })] : []), ...(has("handoff") ? [handoff] : []), ...common];
   }
+  switch (bot) {
+    case "Chief of Staff": return [...files, handoff, checkLimits, schedule, githubTool(bot, { background: bg }), ...common];
+    case "Builder": return [computerTool(bot, { background: bg }), githubTool(bot, { background: bg }), ...files, ...common];
+    default: return [webWrapped(web.web_search), webWrapped(web.read_page), computerTool(bot, { background: bg }), ...files, showUi, ...common];
+  }
+}
+const pendingName = new Map<string, string>(); // bot -> the name it picked this turn
+
+/** A bot's whole system prompt, rebuilt before every message: its job, the other bots you made, skills, and what it remembers. */
+export function promptFor(bot: string): string {
+  const s = get(), c = customOf(bot);
+  let p = c ? customSystem(c, s.custom.filter((o) => o.name !== bot && o.named)) : BOT_DEFS[bot]!.system + (bot === "Scout" ? "\n\n" + catalogPrompt() : "");
+  const mates = s.custom.filter((o) => o.name !== bot && o.tools.length && (bot === "Chief of Staff" || c?.tools.includes("handoff")));
+  if (!c && mates.length) p += `\nBots the user made, which you can also hand work to: ${mates.map((o) => `${o.name} (${o.job.replace(/\s+/g, " ").slice(0, 100)})`).join("; ")}.`;
+  else if (c && mates.length) p += `\nTeammates you can hand work to: Builder, Scout, ${mates.map((o) => `${o.name} (${o.job.replace(/\s+/g, " ").slice(0, 100)})`).join("; ")}.`;
+  return p + "\n" + MEMORY_HINT + skillsBlock(s.skills) + memoryBlock(s.memory, bot);
+}
+// The system prompt lives in the saved transcript as its first message: swap its text, keep the tool list it carries.
+function setPrompt(a: Agent, prompt: string) {
+  const m = a.state.messages as any[], head = m[0];
+  a.state.messages = (head?.role === "system" ? [{ ...head, content: prompt, sections: undefined }, ...m.slice(1)] : [{ role: "system", content: prompt, timestamp: 0 }, ...m]) as any;
 }
 
 // ---- one agent per bot ------------------------------------------------------------------------------------------------
 async function agentFor(bot: string): Promise<Agent> {
   let a = agents.get(bot);
   if (a) return a;
-  const def = BOT_DEFS[bot]!;
-  const system = def.system + (bot === "Scout" ? "\n\n" + catalogPrompt() : "");
   a = new Agent({
-    initialState: { systemPrompt: system, model: getModel(), tools: toolsFor(bot) },
+    initialState: { systemPrompt: promptFor(bot), model: getModel(), tools: toolsFor(bot) },
     streamFn: models.streamSimple.bind(models),
     getApiKey: () => getApiKey(),
     toolExecution: "sequential",
@@ -125,8 +187,8 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   busy.add(bot);
   const a = await agentFor(bot);
   a.state.model = getModel(); // the team model may have changed since this agent was made; its history stays
-  if (o.background) a.state.tools = toolsFor(bot, true);
-  else a.state.tools = toolsFor(bot, false);
+  a.state.tools = toolsFor(bot, !!o.background);
+  setPrompt(a, promptFor(bot)); // the memory, skills and team may have changed since the last message
   if (!o.from && !o.background) { pushFeed(bot, { kind: "user", text: textIn }); untaint(bot); } // a new task from you starts clean
   stopped.delete(bot);
   let stepsId: string | null = null, textId: string | null = null, buf = "", uiId: string | null = null, final = "", calls = 0;
@@ -194,7 +256,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
       }
       case "tool_execution_start": {
         if (++calls === MAX_CALLS) { pushFeed(bot, { kind: "note", text: `${bot} stopped after ${MAX_CALLS} steps in one task. Send a message to let it continue.` }); stopped.add(bot); a.abort(); break; }
-        if (e.toolName === "show_ui") break;
+        if (e.toolName === "show_ui" || (e.toolName === "computer" && e.args?.action === "handover")) break; // a handover is its own card, not a step
         const st: Step = { id: uid(), label: stepLabel(e.toolName, e.args), state: "run", at: Date.now() };
         byCall.set(e.toolCallId ?? e.toolName, st);
         setStatus(bot, { state: "working", line: st.label + "…" });
@@ -207,7 +269,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         const st = byCall.get(e.toolCallId ?? e.toolName);
         if (!st) break;
         const final = e.isError ? (stopped.has(bot) ? "stopped" : "fail") : "ok";
-        if (get().status[bot].state === "working") setStatus(bot, { state: "thinking", line: "Thinking…" });
+        if (get().status[bot]?.state === "working") setStatus(bot, { state: "thinking", line: "Thinking…" });
         if (!placed.has(st.id)) { held.splice(held.indexOf(st) >>> 0, 1); st.state = final; place(st); } else finish(st, final);
         break;
       }
@@ -230,7 +292,10 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   } finally {
     unsub(); unDecide(); unAsk(); o.signal?.removeEventListener("abort", onAbort);
     busy.delete(bot);
-    if (get().status[bot].state === "thinking" || get().status[bot].state === "working") setStatus(bot, { state: "idle", line: "Idle" });
+    if (get().status[bot]?.state === "thinking" || get().status[bot]?.state === "working") setStatus(bot, { state: "idle", line: "Idle" });
+    // A bot that picked its name during this turn is renamed now that its turn is over.
+    const picked = pendingName.get(bot);
+    if (picked) { pendingName.delete(bot); if (customOf(bot) && !allBots().includes(picked)) { applyRename(bot, picked); bot = picked; } }
     // The sign-in card goes after the bot's reply, and the bot waits for it.
     if (needsSignin.delete(bot)) {
       if (boatReady()) queueMicrotask(() => void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" })); // signed in mid-turn
@@ -249,7 +314,7 @@ export function continueAfterSignin(bot: string) {
   if (!busy.has(bot)) void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" });
 }
 if (typeof addEventListener === "function") addEventListener("tablins:boat-signed-in", () => {
-  for (const bot of BOTS) if (openSignin(bot)) continueAfterSignin(bot);
+  for (const bot of allBots()) if (openSignin(bot)) continueAfterSignin(bot);
 });
 
 // A short plain-words label for a shell command, so the steps list reads like what happened.
@@ -275,6 +340,10 @@ function stepLabel(tool: string, a: any): string {
     case "handoff": return `handed off to ${a?.to}`;
     case "check_limits": return "checked limits";
     case "schedule_routine": return "scheduled a routine";
+    case "remember": return a?.shared ? "saved to team memory" : "saved to memory";
+    case "forget": return "cleaned up memory";
+    case "load_skill": return `loaded the ${String(a?.name ?? "").slice(0, 40)} skill`;
+    case "name_yourself": return `picked the name ${String(a?.name ?? "").slice(0, 30)}`;
     default: return tool;
   }
 }
@@ -282,8 +351,9 @@ function stepLabel(tool: string, a: any): string {
 // User entry point: "@Builder do X" goes to Builder from any chat.
 export function submit(currentBot: string, input: string) {
   if (needsKey(get())) return;
-  const to = mentionOf(input) ?? currentBot;
-  const clean = to !== currentBot ? input.replace(/@(chief of staff|chief|builder|scout)\b\s*/i, "") : input;
+  const m = mention(input, allBots());
+  const to = m?.bot ?? currentBot;
+  const clean = m && to !== currentBot ? input.replace(m.raw, "").trim() : input;
   set({ selected: to });
   void send(to, clean);
 }
@@ -295,6 +365,38 @@ export function interrupt(bot: string) {
   agents.get(bot)?.clearAllQueues();
 }
 export function resetConversations() { agents.clear(); }
+
+// ---- your own bots: rename and delete ----------------------------------------------------------------------------------------------
+/** Move a bot's name everywhere (state keys, the agent and its saved history). Only while it is not running a turn. */
+function applyRename(from: string, to: string) {
+  set((s) => renameState(s, from, to));
+  const a = agents.get(from);
+  if (a) { agents.delete(from); agents.set(to, a); saveAgent(to, a); }
+  else void kvGet<any[]>("agent:" + from).then((h) => h && kvSet("agent:" + to, h));
+  void kvDel("agent:" + from);
+  stopped.delete(from);
+}
+/** The user renames one of their bots. Returns an error to show, or null when done. */
+export function renameBot(from: string, to: string): string | null {
+  if (!customOf(from)) return "Only your own bots can be renamed.";
+  if (busy.has(from)) return "Stop it first, or wait until it is done.";
+  const name = to.trim(), err = name === from ? null : nameError(name, allBots().filter((n) => n !== from));
+  if (err) return err;
+  if (name !== from) applyRename(from, name);
+  set((s) => ({ custom: s.custom.map((c) => (c.name === name ? { ...c, named: true } : c)) }));
+  return null;
+}
+/** The user deletes one of their bots: it stops, and its chat, memory and saved history go. Its computers are put to sleep, not deleted. */
+export async function deleteBot(name: string) {
+  if (!customOf(name)) return; // the fixed three can not be deleted
+  interrupt(name);
+  for (let i = 0; i < 30 && busy.has(name); i++) await new Promise((r) => setTimeout(r, 100)); // let the stopped turn unwind
+  pendingName.delete(name);
+  for (const v of get().vms) if (v.bot === name && v.state === "running") void sleepVm(v.id).catch(() => {});
+  set((s) => removeState(s, name));
+  agents.delete(name); stopped.delete(name);
+  await kvDel("agent:" + name);
+}
 
 // Pick the team model. Existing agents switch at once (history stays); a running turn finishes on its old model.
 export function selectModel(provider: ProviderId | "emulator", id: string) {
@@ -326,7 +428,7 @@ export async function connectProvider(provider: ProviderId, kind: CredKind, secr
 // chat on screen, and move to another connected provider's default model (or none).
 export async function disconnectProvider(provider: ProviderId) {
   if (get().settings.model?.provider === provider) {
-    for (const b of BOTS) if (busy.has(b)) interrupt(b);
+    for (const b of allBots()) if (busy.has(b)) interrupt(b);
     await Promise.all(get().vms.filter((v) => v.state === "running").map((v) => sleepVm(v.id).catch(() => {})));
   }
   await deleteCred(provider);

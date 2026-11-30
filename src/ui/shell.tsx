@@ -3,12 +3,12 @@ import React, { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { BOTS, boatUsdToday, botVmUsd, computersOn, get, isEmulator, needsKey, pendingApprovals, pendingPicks, set, statusOf, isActive, today, useStore } from "../store";
+import { MAX_CUSTOM, boatUsdToday, botVmUsd, computersOn, get, isEmulator, needsKey, pendingApprovals, pendingHandovers, pendingPicks, set, statusOf, isActive, today, useBots, useStore } from "../store";
 import { interrupt, resetConversations, selectModel, submit } from "../runtime";
-import { BOT_DEFS } from "../bots";
 import { Feed } from "./feed";
 import { Face } from "./face";
-import { Arrow, Check, ChevronDown, IcGear, Send, Stop , Mark } from "./icons";
+import { DeleteDialog, NewBotDialog, RenameDialog } from "./botforms";
+import { Arrow, Check, ChevronDown, IcGear, IcPlus, Send, Stop , Mark } from "./icons";
 import { syncTitle } from "../perms";
 import { boatApi } from "../boatapi";
 import { markAsleep } from "../computer";
@@ -84,14 +84,16 @@ function Sidebar() {
   const feeds = useStore((s) => s.feeds);
   const status = useStore((s) => s.status);
   const emu = useStore(isEmulator);
-  const needs = React.useMemo(() => { const st = get(); return [...pendingApprovals(st).map((a) => a.bot), ...pendingPicks(st).map((p) => p.bot)]; }, [feeds]);
+  const needs = React.useMemo(() => { const st = get(); return [...pendingApprovals(st).map((a) => a.bot), ...pendingHandovers(st).map((h) => h.bot), ...pendingPicks(st).map((p) => p.bot)]; }, [feeds]);
   const t = useTotals();
+  const bots = useBots();
+  const [making, setMaking] = useState(false);
   useEffect(() => { syncTitle(needs.length); }, [needs.length]);
   return (
     <aside className="side">
       <div className="top"><b className="brand"><Mark size={22} />tablins</b><WherePill /></div>
       <nav className="bots" aria-label="Your team">
-        {BOTS.map((b) => {
+        {bots.map((b) => {
           const st = statusOf({ ...get(), feeds, status }, b);
           return (
             <button key={b} className="bot" aria-current={selected === b} data-needs={st.state === "needs"} onClick={() => { set({ selected: b }); dispatchEvent(new Event(CLOSE_SETTINGS)); }}>
@@ -102,7 +104,9 @@ function Sidebar() {
             </button>
           );
         })}
+        {bots.length - 3 < MAX_CUSTOM && <button className="bot newbot" onClick={() => setMaking(true)}><span className="plus"><IcPlus /></span><span className="t"><b>New bot</b></span></button>}
       </nav>
+      {making && <NewBotDialog onClose={() => setMaking(false)} />}
       <div className="grow" />
       <div className="foot">
         {needs.length > 0 && <button className="need" onClick={() => set({ selected: needs[0]! })}>{needs.length} {needs.length === 1 ? "thing needs" : "things need"} you</button>}
@@ -119,6 +123,8 @@ function Header({ bot }: { bot: string }) {
   const emu = useStore(isEmulator);
   const vm = useStore((s) => botVmUsd(s, bot));
   const model = useStore((s) => modelUsd(s, bot));
+  const mine = useStore((s) => s.custom.some((c) => c.name === bot)); // your own bot: it can be renamed and deleted, the fixed three can not
+  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   return (
     <header className="hd">
       <Face name={bot} size={24} />
@@ -126,14 +132,19 @@ function Header({ bot }: { bot: string }) {
       <span className="st"><Dot state={st.state} /><span>{st.line}</span></span>
       <span className="sp">
         <span className="tn" title={`Computers ${usd(vm)} · model ${emu ? "emulated, $0.00" : usd(model)}`}>{usd(vm + model)}<span className="hide-m"> today</span>{emu && " · emulated"}</span>
-        <Menu onAction={(v) => { if (v === "stop") interrupt(bot); if (v === "clear") { set((s) => ({ feeds: { ...s.feeds, [bot]: [] } })); resetConversations(); } }}>
+        <Menu onAction={(v) => { if (v === "stop") interrupt(bot); if (v === "clear") { set((s) => ({ feeds: { ...s.feeds, [bot]: [] } })); resetConversations(); } if (v === "memory") openSettings("memory"); if (v === "rename" || v === "delete") setDialog(v); }}>
           <MenuTrigger className="btn quiet sm" aria-label={`More for ${bot}`}>⋯</MenuTrigger>
           <MenuContent className="menu" align="end" sideOffset={4}>
             <MenuItem value="stop" disabled={!isActive(st)}>Stop {bot}</MenuItem>
+            <MenuItem value="memory">Memory</MenuItem>
+            {mine && <MenuItem value="rename" disabled={isActive(st)}>Rename</MenuItem>}
             <MenuItem value="clear" destructive>Clear this chat</MenuItem>
+            {mine && <MenuItem value="delete" destructive>Delete {bot}</MenuItem>}
           </MenuContent>
         </Menu>
       </span>
+      {dialog === "rename" && <RenameDialog bot={bot} onClose={() => setDialog(null)} />}
+      {dialog === "delete" && <DeleteDialog bot={bot} onClose={() => setDialog(null)} />}
     </header>
   );
 }

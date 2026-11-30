@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import { get, isEmulator, useStore, statusOf, isActive, type FeedItem, type Step, botVmUsd } from "../store";
-import { decide } from "../perms";
+import { decide, endHandover } from "../perms";
 import { freshDesktop, pickStyle, sleepVm, wake, touch } from "../computer";
 import { continueAfterSignin, submit } from "../runtime";
 import { UI } from "../jr";
@@ -232,6 +232,30 @@ function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
   );
 }
 
+/** The bot gave you its desktop (the live one above) and waits: sign in, solve the captcha or pay there, then press I'm done. */
+function Handover({ item }: { item: Extract<FeedItem, { kind: "handover" }> }) {
+  if (item.status !== "waiting") return (
+    <div className="msg"><span style={{ width: 24, flex: "none" }} />
+      <div className="body"><div className="signed">{item.status === "done" ? <Check /> : <Cross />}<span>handed over the browser · {item.status}</span></div></div>
+    </div>
+  );
+  const host = item.url ? new URL(item.url).host : "";
+  return (
+    <div className="msg"><span style={{ width: 24, flex: "none" }} />
+      <div className="body">
+        <div className="ap" data-status="pending" role="group" aria-label="Needs you">
+          <div className="q"><Face name={item.bot} size={20} /><span><b style={{ fontWeight: 600 }}>{item.bot}</b> needs you: {item.reason.replace(/[.\s]+$/, "")}. Use the desktop above, then press I'm done.</span></div>
+          {host && <p className="d" style={{ margin: "0 0 0 28px" }}>It opened {host}.</p>}
+          <div className="acts">
+            <button className="btn pri sm" onClick={() => endHandover(item.bot, item.id, "done")}>I'm done</button>
+            <button className="btn sm quiet" onClick={() => endHandover(item.bot, item.id, "cancel")}>Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Steps({ item }: { item: Extract<FeedItem, { kind: "steps" }> }) {
   const items: Step[] = item.items ?? (item.text ?? "").split(" · ").filter(Boolean).map((t, i) => ({ id: String(i), label: t.replace(/ \(failed\)$/, ""), state: t.endsWith("(failed)") ? "fail" as const : "ok" as const, at: 0 }));
   const run = items.find((x) => x.state === "run");
@@ -284,6 +308,7 @@ function Item({ item, latestComputer, first }: { item: FeedItem; latestComputer:
     case "user": return <div className="you">{item.text}</div>;
     case "note": return <div className="note">{item.text}</div>;
     case "signin": return <SignInCard item={item} bot={item.bot} />;
+    case "handover": return <Handover item={item} />;
     case "thought": return <Thought item={item} />;
     case "handoff": return <div className="handoff"><Face name={item.from} size={16} /><Arrow /><Face name={item.to} size={16} /><span className="hv"><b>{item.from}</b> to <b>{item.to}</b>: {item.task.replace(/^[A-Z-]+: /, "")}</span></div>;
     default: return (
@@ -486,11 +511,13 @@ function Empty({ bot }: { bot: string }) {
   const emu = useStore(isEmulator);
   const cards = (SUGGEST[bot] ?? []).filter(([, , scripted]) => scripted || !emu);
   const a = ABOUT[bot];
+  const job = useStore((s) => s.custom.find((c) => c.name === bot));
   return (
     <div className="empty">
       <Face name={bot} size={64} />
       <b>{bot}</b>
-      <p>{a?.role}</p>
+      <p className="job">{a?.role ?? job?.job}</p>
+      {job && !job.named && <p className="mut">It picks its own name when you give it the first task.</p>}
       <ul className="caps">{a?.does.map(([ic, t]) => <li key={t}>{ic}<span>{t}</span></li>)}</ul>
       <div className="sugg" aria-label="Things to try">{cards.map(([title, text, , sub]) => <button key={title} className="sug" onClick={() => submit(bot, text)}><b>{title}</b><small>{sub}</small></button>)}</div>
     </div>

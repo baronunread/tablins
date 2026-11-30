@@ -13,6 +13,9 @@ export async function kvGet<T>(k: string): Promise<T | undefined> {
 export async function kvSet(k: string, v: unknown) {
   try { const d = await db(); await new Promise<void>((res, rej) => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); } catch {}
 }
+export async function kvDel(k: string) {
+  try { const d = await db(); await new Promise<void>((res) => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").delete(k); t.oncomplete = () => res(); t.onerror = () => res(); }); } catch {}
+}
 export async function kvClear() {
   try { const d = await db(); await new Promise<void>((res) => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").clear(); t.oncomplete = () => res(); }); } catch {}
 }
