@@ -8,7 +8,9 @@ export const colorOf = (name: string) => {
   if (FIXED[name]) return FIXED[name]!;
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return FACE_COLORS[h % FACE_COLORS.length]!;
+  // Other bots never take the fixed three's colours, so a new bot never looks like Chief, Builder or Scout.
+  const rest = FACE_COLORS.slice(3);
+  return rest[h % rest.length]!;
 };
 
 const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
