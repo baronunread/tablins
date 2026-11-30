@@ -137,9 +137,19 @@ export DISPLAY=:0 GOOGLE_API_KEY=x GOOGLE_DEFAULT_CLIENT_ID=x GOOGLE_DEFAULT_CLI
 # the site if something answers on its port (a woken computer has no web server yet), else the welcome page
 URL=file:///home/user/.tabots/welcome.html
 [ -n "$PORT" ] && curl -fs -o /dev/null --max-time 2 "http://localhost:$PORT/" && URL="http://localhost:$PORT/"
-google-chrome --no-first-run --no-default-browser-check --new-window "$URL" >/dev/null 2>&1 &
-sleep 2.5
-wmctrl -r :ACTIVE: -b add,maximized_vert,maximized_horz`;
+# Chrome already open on this desktop: reuse its window (raise it, navigate the current tab) instead of opening another one.
+if wmctrl -l 2>/dev/null | grep -qi 'google-chrome\|chrome'; then
+  wmctrl -x -a google-chrome 2>/dev/null || wmctrl -a Chrome
+  if [ "$(cat ~/.tabots/last-url 2>/dev/null)" != "$URL" ]; then
+    if command -v xdotool >/dev/null 2>&1; then xdotool key --clearmodifiers ctrl+l; sleep 0.2; xdotool type --delay 5 "$URL"; xdotool key Return
+    else google-chrome "$URL" >/dev/null 2>&1 & fi # no way to drive the tab: a new tab in the same window, never a new window
+  fi
+else
+  google-chrome --no-first-run --no-default-browser-check --new-window "$URL" >/dev/null 2>&1 &
+  sleep 2.5
+  wmctrl -r :ACTIVE: -b add,maximized_vert,maximized_horz
+fi
+echo "$URL" > ~/.tabots/last-url`;
 const sitePort = new Map<string, number>(); // the port each computer serves its site on, once known
 export async function openOnDesktop(id: string, port: number | null, bot: string) {
   const cmd = `mkdir -p ~/.tabots && cat > ~/.tabots/welcome.html <<'TBEOF'\n${WELCOME(bot)}\nTBEOF\ncat > ~/.tabots/open.sh <<'TBEOF'\n${OPEN}\nTBEOF\n(setsid nohup sh ~/.tabots/open.sh '${port ?? ""}' >/dev/null 2>&1 < /dev/null &); echo ok`;
