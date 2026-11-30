@@ -1,14 +1,15 @@
 // Runs the bots: one Pi Agent per bot, in this page. Turns the agent's events into the chat feed, status line and spend.
 import { Agent } from "@earendil-works/pi-agent-core";
-import { models, getModel, getApiKey } from "./model";
+import { models, getModel, getApiKey, reconcileModel } from "./model";
+import { findModel, type ProviderId } from "./providers";
 import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
 import { computerTool, limits, text, fail, sleepVm } from "./computer";
-import { forgetKeys } from "./keys";
+import { deleteCred, saveCred, type CredKind } from "./keys";
 import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
-import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, BOTS, type FeedItem, type Step } from "./store";
+import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, isEmulator, BOTS, type FeedItem, type Step } from "./store";
 import { kvGet, kvSet } from "./db";
 
 const agents = new Map<string, Agent>();
@@ -115,9 +116,10 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
     return "";
   }
   // One scenario at a time: the dev AI emulator's rule budgets restart when nothing is running.
-  if (get().settings.mode === "emulator" && busy.size === 0 && !o.from && !o.background) await fetch("/ai/_ai/reset", { method: "POST" }).catch(() => {});
+  if (isEmulator(get()) && busy.size === 0 && !o.from && !o.background) await fetch("/ai/_ai/reset", { method: "POST" }).catch(() => {});
   busy.add(bot);
   const a = await agentFor(bot);
+  a.state.model = getModel(); // the team model may have changed since this agent was made; its history stays
   if (o.background) a.state.tools = toolsFor(bot, true);
   else a.state.tools = toolsFor(bot, false);
   if (!o.from && !o.background) pushFeed(bot, { kind: "user", text: textIn });
@@ -257,12 +259,29 @@ export function interrupt(bot: string) {
 }
 export function resetConversations() { agents.clear(); }
 
-// Forget the key: stop whatever is running first (bots, then their computers), wipe the key, keep every chat on screen.
-export async function forgetModelKey() {
-  for (const b of BOTS) if (busy.has(b)) interrupt(b);
-  await Promise.all(get().vms.filter((v) => v.state === "running").map((v) => sleepVm(v.id).catch(() => {})));
-  await forgetKeys();
-  agents.clear();
-  set((x) => ({ hasKey: false, settings: { ...x.settings, mode: "none" } }));
+// Pick the team model. Existing agents switch at once (history stays); a running turn finishes on its old model.
+export function selectModel(provider: ProviderId | "emulator", id: string) {
+  if (provider !== "emulator" && !findModel(provider, id)) return;
+  set((x) => ({ settings: { ...x.settings, model: { provider, id } } }));
+  for (const a of agents.values()) a.state.model = getModel();
+}
+// Save a credential for a provider. The first provider connected becomes the team model.
+export async function connectProvider(provider: ProviderId, kind: CredKind, secret: string) {
+  await saveCred(provider, kind, secret);
+  set((x) => ({ creds: { ...x.creds, [provider]: kind } }));
+  reconcileModel();
+  for (const a of agents.values()) a.state.model = getModel();
+}
+// Disconnect one provider. If the team model uses it: stop whatever is running (bots, then their computers) first, keep every
+// chat on screen, and move to another connected provider's default model (or none).
+export async function disconnectProvider(provider: ProviderId) {
+  if (get().settings.model?.provider === provider) {
+    for (const b of BOTS) if (busy.has(b)) interrupt(b);
+    await Promise.all(get().vms.filter((v) => v.state === "running").map((v) => sleepVm(v.id).catch(() => {})));
+  }
+  await deleteCred(provider);
+  set((x) => { const creds = { ...x.creds }; delete creds[provider]; return { creds }; });
+  reconcileModel();
+  for (const a of agents.values()) a.state.model = getModel();
 }
 export const feedOf = (bot: string): FeedItem[] => get().feeds[bot] ?? [];

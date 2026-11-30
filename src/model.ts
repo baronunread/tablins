@@ -1,16 +1,39 @@
-// The model: Pi's real Anthropic provider, called straight from the browser with the user's own key.
-// Dev only: mode "emulator" points the same provider at emulate's AI service through our dev server (/ai).
-import { createModels } from "@earendil-works/pi-ai";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { get } from "./store";
-import { loadKey } from "./keys";
+// The model the team uses: any provider in providers.ts, called straight from this tab with the user's own credential.
+// Dev only: provider "emulator" points an Anthropic model at emulate's AI service through our dev server (/ai).
+import { get, set, isEmulator } from "./store";
+import { loadCred } from "./keys";
+import { PROVIDERS, defaultModel, findModel, models, type ProviderId } from "./providers";
+import { freshChatgptToken } from "./chatgptAuth";
+export { models };
 
-export const models = createModels();
-models.setProvider(anthropicProvider());
-const base = models.getModel("anthropic", "claude-sonnet-4-6")!;
-export const getModel = () => (get().settings.mode === "emulator" ? ({ ...base, baseUrl: location.origin + "/ai" } as any) : base);
-export async function getApiKey(): Promise<string | undefined> {
-  if (get().settings.mode === "emulator") return "dev-emulator-key";
-  return (await loadKey("anthropic").catch(() => null)) ?? undefined;
+const emuBase = () => (findModel("anthropic", "claude-sonnet-4-6") ?? findModel("anthropic", defaultModel("anthropic")))!;
+export function getModel(): any {
+  const m = get().settings.model;
+  if (!m || m.provider === "emulator") return { ...emuBase(), baseUrl: location.origin + "/ai" };
+  return findModel(m.provider, m.id) ?? findModel(m.provider, defaultModel(m.provider));
 }
-export const modelName = () => (get().settings.mode === "emulator" ? "dev emulator (emulate AI service)" : "Claude Sonnet 4.6");
+export async function getApiKey(): Promise<string | undefined> {
+  const m = get().settings.model;
+  if (!m) return undefined;
+  if (m.provider === "emulator") return "dev-emulator-key";
+  const c = await loadCred(m.provider).catch(() => null);
+  if (!c) return undefined;
+  // pi-ai treats an OpenAI credential that does not start with "sk-" as a Sign in with ChatGPT access token.
+  return c.kind === "chatgpt" ? await freshChatgptToken() : c.secret;
+}
+/** "Claude Sonnet 5.5", or the dev label. */
+export const modelName = () => (isEmulator(get()) ? "Dev emulator" : (getModel()?.name ?? "No model"));
+
+/** Make the chosen model valid: its provider connected and its id known; else the first connected provider's default, else none. */
+export function reconcileModel() {
+  const s = get();
+  const cur = s.settings.model;
+  let next = cur;
+  if (cur?.provider === "emulator") { if (!s.config?.devModel) next = null; }
+  else {
+    if (cur && !s.creds[cur.provider]) next = null;
+    else if (cur && !findModel(cur.provider, cur.id)) next = { provider: cur.provider, id: defaultModel(cur.provider) };
+    if (!next) { const p = PROVIDERS.find((x) => s.creds[x.id]); next = p ? { provider: p.id as ProviderId, id: defaultModel(p.id) } : null; }
+  }
+  if (next?.provider !== cur?.provider || next?.id !== cur?.id) set((x) => ({ settings: { ...x.settings, model: next } }));
+}

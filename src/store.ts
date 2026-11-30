@@ -1,6 +1,8 @@
 // The app's state: one small external store (useSyncExternalStore), persisted to IndexedDB without secrets.
 import { useSyncExternalStore } from "react";
 import { kvGet, kvSet } from "./db";
+import type { ProviderId } from "./providers";
+export type { ProviderId };
 
 export type PermType = "files" | "shell" | "web" | "browser" | "bots" | "schedule" | "vm.create" | "vm.delete" | "vm.public";
 export type PermMode = "allow" | "ask" | "block";
@@ -38,7 +40,9 @@ export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id"
 export type VmRec = { id: string; bot: string; label: string; state: "starting" | "running" | "asleep" | "deleting"; runningSince: number | null; accruedSec: number; lastUsed: number; day: string };
 export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string; on?: string }; // on: the teammate this bot is waiting for (handoff)
 export type Spend = { day: string; usd: number; tokensIn: number; tokensOut: number };
-export type Settings = { perms: Record<PermType, PermMode>; idleSleepSec: number; mode: "none" | "anthropic" | "emulator"; notified: boolean };
+export type ModelChoice = { provider: ProviderId | "emulator"; id: string };
+export type Creds = Partial<Record<ProviderId, "key" | "chatgpt">>;
+export type Settings = { perms: Record<PermType, PermMode>; idleSleepSec: number; model: ModelChoice | null; notified: boolean };
 
 export type State = {
   ready: boolean;
@@ -49,7 +53,7 @@ export type State = {
   settings: Settings;
   auth: { mode: "none" | "owner" | "boat"; token: string | null; since: number };
   config: { issuer: string; clientId: string; authorizeUrl: string; scopes: string; ownerDev: boolean; devModel: boolean; label: string } | null;
-  hasKey: boolean;
+  creds: Creds; // which providers are connected, and how; the secrets stay in keys.ts
   selected: string;
   onboarded: boolean;
   linux: { state: "off" | "booting" | "on"; ms: number };
@@ -65,10 +69,10 @@ const initial = (): State => ({
   status: Object.fromEntries(BOTS.map((b) => [b, { state: "asleep", line: "Not started" } as Status])),
   vms: [],
   spend: Object.fromEntries(BOTS.map((b) => [b, { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 }])),
-  settings: { perms: { ...DEFAULT_PERMS }, idleSleepSec: 300, mode: "none", notified: false },
+  settings: { perms: { ...DEFAULT_PERMS }, idleSleepSec: 300, model: null, notified: false },
   auth: { mode: "none", token: null, since: 0 },
   config: null,
-  hasKey: false,
+  creds: {},
   selected: "Chief of Staff",
   onboarded: false,
   linux: { state: "off", ms: 0 },
@@ -111,10 +115,16 @@ export function statusOf(s: State, bot: string, waiting = true): Status { // ret
   return raw;
 }
 export const isActive = (st: Status) => st.state === "thinking" || st.state === "working" || st.state === "needs";
-export const needsKey = (s: State) => !s.hasKey && s.settings.mode === "none";
+export const isEmulator = (s: State) => s.settings.model?.provider === "emulator";
+/** No usable model: none picked, or its provider is not connected (the dev emulator counts only on a dev server). */
+export const needsKey = (s: State) => {
+  const m = s.settings.model;
+  if (!m) return true;
+  return m.provider === "emulator" ? !s.config?.devModel : !s.creds[m.provider];
+};
 export function addSpend(bot: string, usd: number, tin: number, tout: number) {
   // The dev emulator prices tokens like the real model; that is not money anyone spends.
-  if (get().settings.mode === "emulator") usd = 0;
+  if (isEmulator(get())) usd = 0;
   set((s) => {
     const cur = s.spend[bot]?.day === today() ? s.spend[bot]! : { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 };
     return { spend: { ...s.spend, [bot]: { ...cur, usd: cur.usd + usd, tokensIn: cur.tokensIn + tin, tokensOut: cur.tokensOut + tout } } };
@@ -152,7 +162,10 @@ export async function load() {
     const base = initial();
     // The agent that asked lived in the old page, so it cannot resume: an open request has expired (it was not refused).
     const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "expired" } : i.kind === "steps" && i.items?.some((x) => x.state === "run") ? { ...i, items: i.items.map((x) => (x.state === "run" ? { ...x, state: "stopped" as const } : x)) } : i))]));
-    state = { ...base, feeds: { ...base.feeds, ...feeds }, vms: saved.vms ?? [], spend: { ...base.spend, ...(saved.spend ?? {}) }, settings: { ...base.settings, ...(saved.settings ?? {}), perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) } }, selected: saved.selected ?? base.selected, onboarded: !!saved.onboarded };
+    const { mode, ...rest } = saved.settings ?? {};
+    // Before providers existed the model was a mode: "anthropic" is now Anthropic's default model.
+    const model = rest.model ?? (mode === "anthropic" ? { provider: "anthropic", id: "claude-sonnet-5-5" } : mode === "emulator" ? { provider: "emulator", id: "dev" } : null);
+    state = { ...base, feeds: { ...base.feeds, ...feeds }, vms: saved.vms ?? [], spend: { ...base.spend, ...(saved.spend ?? {}) }, settings: { ...base.settings, ...rest, model, perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) } }, selected: saved.selected ?? base.selected, onboarded: !!saved.onboarded };
   }
   state = { ...state, ready: true };
   subs.forEach((f) => f());
@@ -160,6 +173,7 @@ export async function load() {
 export async function resetAll() {
   const { kvClear } = await import("./db");
   await kvClear();
-  state = { ...initial(), ready: true, config: state.config, auth: state.auth };
+  // Credentials live outside the history, so a connected user stays connected and keeps the chosen model.
+  state = { ...initial(), ready: true, config: state.config, auth: state.auth, creds: state.creds, settings: { ...initial().settings, model: state.settings.model } };
   subs.forEach((f) => f());
 }

@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./ui/shell";
 import { get, load, set, BOTS } from "./store";
 import { loadConfig, useOwnerDev } from "./auth";
-import { loadKey } from "./keys";
+import { listCreds } from "./keys";
+import { reconcileModel } from "./model";
+import { probe } from "./probe";
 import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
 import { BOT_DEFS } from "./bots";
 import { submit } from "./runtime";
@@ -17,9 +19,8 @@ try { applyTheme(localStorage.getItem("tablins.theme") ?? "system"); } catch {}
 async function init() {
   await load();
   await loadConfig();
-  const hasKey = !!(await loadKey("anthropic").catch(() => null));
-  const mode = get().settings.mode;
-  set((s) => ({ hasKey, settings: { ...s.settings, mode: hasKey ? "anthropic" : mode === "emulator" ? "emulator" : "none" } }));
+  set({ creds: await listCreds().catch(() => ({})) });
+  reconcileModel();
   // Owner dev mode is only offered by the local dev Worker; remember the choice on this device.
   try { if (get().config?.ownerDev && localStorage.getItem("tablins.owner") === "1") useOwnerDev(); } catch {}
   // Without a key a returning user still sees their chats; the composer asks for a key.
@@ -29,7 +30,7 @@ async function init() {
 }
 void init();
 addEventListener("pagehide", () => stopAllOnClose());
-(window as any).tb = { get, set, submit, gate };
+(window as any).tb = { get, set, submit, gate, probe };
 
 class Boundary extends React.Component<{ children: any }, { e: any }> {
   state = { e: null as any };
