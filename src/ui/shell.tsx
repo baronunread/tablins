@@ -39,7 +39,7 @@ function useVmSync() {
     const live = new Map<string, string>((r.data.sandboxes ?? []).map((x: any) => [x.id, x.state]));
     for (const v of get().vms) if (v.state === "running" && (!live.has(v.id) || ["archived", "archiving", "stopped", "error"].includes(live.get(v.id)!))) markAsleep(v.id);
     return live.size;
-  }, { refreshInterval: 20000, isPaused: () => document.hidden });
+  }, { refreshInterval: 60000, isPaused: () => document.hidden }); // a server call each time: once a minute is plenty
 }
 
 function WherePill() {

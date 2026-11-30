@@ -39,7 +39,8 @@ async function waitState(id: string, want: string[], maxMs = 90000, signal?: Abo
     const st = r.data?.sandbox?.state ?? r.data?.state;
     if (r.status === 200 && want.includes(st)) return st;
     if (r.status === 404) throw new Error("gone");
-    await sleep(600);
+    // Each check is a server call: 1 s at first, then every 1.5 s (a boot takes 15 to 30 s either way).
+    await sleep(Date.now() - t0 < 4000 ? 1000 : 1500);
   }
   throw new Error("timeout waiting for " + want.join("/"));
 }
