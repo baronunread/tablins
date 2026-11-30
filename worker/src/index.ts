@@ -222,15 +222,24 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
   if (!env.BOAT_CLIENT_ID) return json({ error: "not_configured", message: "Sign in with boat is not switched on yet." }, 503, h);
   let b: any;
   try { b = await request.json(); } catch { return json({ error: "bad_request" }, 400, h); }
-  if (!b || typeof b.code !== "string" || typeof b.verifier !== "string" || b.code.length > 2048 || b.verifier.length < 43 || b.verifier.length > 128) return json({ error: "bad_request" }, 400, h);
-  const form = new URLSearchParams({ grant_type: "authorization_code", code: b.code, code_verifier: b.verifier, client_id: env.BOAT_CLIENT_ID, redirect_uri: originOf(request) + "/auth/callback" });
+  // Sign-out: revoke the refresh token at boat. Best effort, nothing to return.
+  if (typeof b?.revoke === "string" && b.revoke.length >= 8 && b.revoke.length <= 4096) {
+    await withTimeout(fetch(env.BOAT_TOKEN_URL.replace(/\/token$/, "/revoke"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: b.revoke, client_id: env.BOAT_CLIENT_ID }) }), BOAT_TIMEOUT_MS).catch(() => {});
+    return json({ ok: true }, 200, h);
+  }
+  // Two grants: the sign-in code (with its PKCE verifier), or a refresh token the browser kept. Nothing is stored here.
+  const refresh = typeof b?.refresh_token === "string" && b.refresh_token.length >= 8 && b.refresh_token.length <= 4096 ? b.refresh_token : null;
+  if (!refresh && (!b || typeof b.code !== "string" || typeof b.verifier !== "string" || b.code.length > 2048 || b.verifier.length < 43 || b.verifier.length > 128)) return json({ error: "bad_request" }, 400, h);
+  const form = refresh
+    ? new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: env.BOAT_CLIENT_ID })
+    : new URLSearchParams({ grant_type: "authorization_code", code: b.code, code_verifier: b.verifier, client_id: env.BOAT_CLIENT_ID, redirect_uri: originOf(request) + "/auth/callback" });
   let res: Response;
   try { res = await withTimeout(fetch(env.BOAT_TOKEN_URL, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: form }), BOAT_TIMEOUT_MS); } catch { return json({ error: "boat_timeout", message: "boat did not answer in time." }, 504, h); }
   let d: any = null;
   try { d = JSON.parse(await res.text()); } catch {}
   if (res.status >= 400 || !d?.access_token) return json({ error: d?.error || "token_failed", message: d?.error_description || "boat refused the sign-in." }, res.status >= 400 ? res.status : 502, h);
-  // The refresh token is dropped on purpose: the access token's hour is plenty for a demo.
-  return json({ access_token: d.access_token, expires_in: d.expires_in || 3600, scope: d.scope || "" }, 200, h);
+  // The refresh token goes back to the browser, which keeps it encrypted; boat may rotate it on each refresh.
+  return json({ access_token: d.access_token, refresh_token: d.refresh_token || null, expires_in: d.expires_in || 3600, scope: d.scope || "" }, 200, h);
 }
 
 export default {

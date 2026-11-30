@@ -7,6 +7,7 @@ export async function loadConfig() {
 }
 export { makePkce, type Pkce };
 import { makePkce, type Pkce } from "./pkce";
+import { deleteSecret, loadSecret, saveSecret } from "./keys";
 
 export type OAuthCode = { type: "oauth-code"; state: string; code: string; client_id: string; iss: string; error?: string; error_description?: string };
 /** Wait for the callback page to post the code for this state. Resolves null on timeout; stop() ends it early. */
@@ -34,31 +35,72 @@ export function signInBoat(p: Pkce, onError: (m: string) => void): () => void {
     const r = await fetch("/api/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: d.code, verifier: p.verifier }) });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) return onError(j.message || "boat refused the sign-in.");
-    const expires = Date.now() + (Number(j.expires_in) || 3600) * 1000;
-    set({ auth: { mode: "boat", token: j.access_token, since: Date.now(), expires } });
-    try { sessionStorage.setItem(BOAT_KEY, JSON.stringify({ token: j.access_token, expires })); } catch {}
+    await useBoatToken(j);
     dispatchEvent(new Event("tablins:boat-signed-in"));
   });
   return w.stop;
 }
 export const useOwnerDev = () => set({ auth: { mode: "owner", token: null, since: Date.now() } });
-export const signOut = () => { try { sessionStorage.removeItem(BOAT_KEY); } catch {} set({ auth: { mode: "none", token: null, since: 0 } }); };
-// The boat token (about an hour) is kept in this tab's sessionStorage so a reload keeps you signed in. It is gone when the
-// tab closes, never reaches our server except on calls you make, and is dropped early (one minute margin) before it expires.
-const BOAT_KEY = "tablins.boat";
-export function restoreBoat() {
-  try {
-    const v = JSON.parse(sessionStorage.getItem(BOAT_KEY) || "null");
-    if (v?.token && v.expires > Date.now() + 60_000) set({ auth: { mode: "boat", token: v.token, since: Date.now(), expires: v.expires } });
-    else sessionStorage.removeItem(BOAT_KEY);
-  } catch {}
+export const signOut = () => { void forgetBoat(); set({ auth: { mode: "none", token: null, since: 0 } }); };
+/** Sign-out: ask boat to revoke the refresh token (through our Worker), then delete both kept tokens. */
+async function forgetBoat() {
+  const rt = await loadSecret(REFRESH).catch(() => null);
+  await Promise.all([deleteSecret(REFRESH), deleteSecret(ACCESS)]).catch(() => {});
+  if (rt) void fetch("/api/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revoke: rt }), keepalive: true }).catch(() => {});
+}
+// Both boat tokens stay in this browser, encrypted in IndexedDB like the API keys, so a new tab or an expired hour signs you
+// back in quietly. Our Worker only passes them to boat's token endpoint. boat rotates the refresh token on every refresh and
+// disconnects the app if an old one comes back, and two refreshes at once end the connection: so every tab refreshes under
+// one browser-wide lock, and a tab that waited uses the access token the other one just saved instead of refreshing again.
+const REFRESH = "boat-refresh", ACCESS = "boat-access";
+async function useBoatToken(j: any) {
+  const expires = Date.now() + (Number(j.expires_in) || 3600) * 1000;
+  if (j.refresh_token) await saveSecret(REFRESH, j.refresh_token).catch(() => {});
+  await saveSecret(ACCESS, JSON.stringify({ token: j.access_token, expires })).catch(() => {});
+  set({ auth: { mode: "boat", token: j.access_token, since: Date.now(), expires } });
+}
+async function savedAccess(): Promise<{ token: string; expires: number } | null> {
+  try { const v = JSON.parse((await loadSecret(ACCESS)) || "null"); return v?.token && v.expires > Date.now() + 60_000 ? v : null; } catch { return null; }
+}
+const withLock = <T>(f: () => Promise<T>): Promise<T> => ((navigator as any).locks?.request ? (navigator as any).locks.request("tablins-boat-refresh", f) : f());
+let refreshing: Promise<boolean> | null = null;
+/** A valid access token: the one another tab saved, or a new one from the kept refresh token. false (and signed out) when
+ *  boat refuses the refresh token. */
+export function refreshBoat(): Promise<boolean> {
+  refreshing ??= withLock(async () => {
+    try {
+      const saved = await savedAccess(); // another tab may have refreshed while this one waited for the lock
+      if (saved && saved.token !== get().auth.token) { set({ auth: { mode: "boat", token: saved.token, since: Date.now(), expires: saved.expires } }); return true; }
+      const rt = await loadSecret(REFRESH).catch(() => null);
+      if (!rt) return false;
+      const r = await fetch("/api/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refresh_token: rt }) });
+      const j: any = await r.json().catch(() => ({}));
+      if (r.ok && j.access_token) { await useBoatToken(j); return true; }
+      if (r.status === 400 || r.status === 401) signOut(); // revoked or expired for good: show the sign-in
+      return false;
+    } catch { return false; }
+  }).finally(() => { refreshing = null; });
+  return refreshing!;
+}
+/** On load: the saved access token if it is still good, else a quiet refresh. */
+export async function restoreBoat() {
+  const saved = await savedAccess();
+  if (saved) { set({ auth: { mode: "boat", token: saved.token, since: Date.now(), expires: saved.expires } }); return; }
+  await refreshBoat();
+}
+/** Like boatReady, but renews an expiring token first. */
+export async function ensureBoat(): Promise<boolean> {
+  const a = get().auth;
+  if (a.mode === "owner") return true;
+  if (a.mode === "boat" && a.token && (!a.expires || a.expires > Date.now() + 60_000)) return true;
+  return refreshBoat();
 }
 /** True while a boat sign-in (or the dev owner account) can be used. An expired token signs you out. */
 export function boatReady(): boolean {
   const a = get().auth;
   if (a.mode === "owner") return true;
   if (a.mode !== "boat" || !a.token) return false;
-  if (a.expires && a.expires < Date.now() + 60_000) { signOut(); return false; }
+  if (a.expires && a.expires < Date.now() + 60_000) return false; // ensureBoat renews it
   return true;
 }
 

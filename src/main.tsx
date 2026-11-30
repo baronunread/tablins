@@ -2,7 +2,8 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./ui/shell";
 import { get, load, set, BOTS } from "./store";
-import { loadConfig, restoreBoat, useOwnerDev } from "./auth";
+import { loadConfig, refreshBoat, restoreBoat, useOwnerDev } from "./auth";
+import { saveSecret } from "./keys";
 import { listCreds } from "./keys";
 import { reconcileModel } from "./model";
 import { probe } from "./probe";
@@ -20,7 +21,7 @@ try { applyTheme(localStorage.getItem("tablins.theme") ?? "system"); } catch {}
 async function init() {
   await load();
   await loadConfig();
-  restoreBoat();
+  await restoreBoat();
   set({ creds: await listCreds().catch(() => ({})) });
   reconcileModel();
   void preferFreeIfNeeded();
@@ -33,7 +34,7 @@ async function init() {
 }
 void init();
 addEventListener("pagehide", () => stopAllOnClose());
-(window as any).tb = { get, set, submit, gate, probe };
+(window as any).tb = { get, set, submit, gate, probe, boat: { refreshBoat, restoreBoat, saveSecret } }; // dev/test hooks
 
 class Boundary extends React.Component<{ children: any }, { e: any }> {
   state = { e: null as any };

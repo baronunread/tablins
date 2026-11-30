@@ -41,6 +41,20 @@ export async function listCreds(): Promise<Record<string, CredKind>> {
   const recs = await tx<any[]>(db, "keys", "readonly", (s) => s.getAll());
   return Object.fromEntries(keys.flatMap((k, i) => (isKey(recs[i]) ? [[String(k), "key" as const]] : [])));
 }
+/** Other secrets this browser keeps (the boat refresh token), encrypted like the keys and never listed as a provider. */
+export async function saveSecret(name: string, secret: string) {
+  const db = await open(); const k = await masterKey(db);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(secret));
+  await tx(db, "keys", "readwrite", (s) => s.put({ iv, ct, kind: "secret" }, "secret:" + name));
+}
+export async function loadSecret(name: string): Promise<string | null> {
+  const db = await open(); const k = await masterKey(db);
+  const rec = await tx<any>(db, "keys", "readonly", (s) => s.get("secret:" + name));
+  if (!rec || rec.kind !== "secret") return null;
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: rec.iv }, k, rec.ct));
+}
+export async function deleteSecret(name: string) { const db = await open(); await tx(db, "keys", "readwrite", (s) => s.delete("secret:" + name)); }
 /** Removes one provider's credential only; the master key stays for the others. */
 export async function deleteCred(provider: string) {
   const db = await open();

@@ -5,7 +5,7 @@
 //  - every create / fork / delete / public link goes through gate() first.
 import { boatApi, boatError, sleep, type R } from "./boatapi";
 import { gate } from "./perms";
-import { boatReady } from "./auth";
+import { ensureBoat } from "./auth";
 import { get, set, pushFeed, patchFeed, upsertVm, setStatus, today, type VmRec } from "./store";
 
 const READY = ["ready", "idle", "running"];
@@ -201,7 +201,7 @@ export function backgrounded(cmd: string): string {
 export const needsSignin = new Set<string>();
 
 async function run(bot: string, a: any, signal: AbortSignal | undefined, background: boolean) {
-  if (!boatReady()) {
+  if (!(await ensureBoat())) {
     needsSignin.add(bot); // the chat shows a sign-in card after this turn, and the bot carries on once you sign in
     return fail("The user is not signed in with boat, so no computer can start. A Sign in with boat button will appear under your reply, and you will be told to carry on as soon as they sign in. In one short sentence, ask them to sign in. Do not say the session expired.");
   }

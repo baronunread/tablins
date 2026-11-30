@@ -1,18 +1,23 @@
-import { signOut } from "./auth";
+import { ensureBoat, refreshBoat } from "./auth";
 // Client for our Worker's boat pass-through. The access token lives in memory only (store.auth), never persisted.
 import { get } from "./store";
 
 export type R = { status: number; data: any };
 export async function boatApi(action: string, body: Record<string, unknown> = {}, opts: { keepalive?: boolean } = {}): Promise<R> {
-  const a = get().auth;
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (a.mode === "boat" && a.token) headers.authorization = "Bearer " + a.token;
-  const res = await fetch("/api/boat/" + action, { method: "POST", headers, body: JSON.stringify(body), keepalive: opts.keepalive });
-  let data: any = {};
-  try { data = await res.json(); } catch {}
-  // boat rejected the token (expired or revoked): show the sign-in again instead of a stale "Signed in".
-  if (res.status === 401 && a.mode === "boat") signOut();
-  return { status: res.status, data };
+  if (!opts.keepalive) await ensureBoat(); // renew a token about to expire (no-op for the dev owner account)
+  const once = async () => {
+    const a = get().auth;
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (a.mode === "boat" && a.token) headers.authorization = "Bearer " + a.token;
+    const res = await fetch("/api/boat/" + action, { method: "POST", headers, body: JSON.stringify(body), keepalive: opts.keepalive });
+    let data: any = {};
+    try { data = await res.json(); } catch {}
+    return { status: res.status, data };
+  };
+  let r = await once();
+  // boat rejected the token: renew once and retry; if that fails too, refreshBoat signs out so the sign-in shows again.
+  if (r.status === 401 && get().auth.mode === "boat" && !opts.keepalive && (await refreshBoat())) r = await once();
+  return r;
 }
 // What the user and the model see for a boat failure: short, actionable, never a raw upstream body.
 export function boatError(r: R): string {
