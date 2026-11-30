@@ -115,6 +115,8 @@ a{color:inherit}
 .msg .body{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
 .msg .body>*{max-width:100%}
 .who{font-weight:600;font-size:13px;color:var(--fg)}
+.stale{position:fixed;left:50%;top:16px;translate:-50% 0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;width:min(560px,calc(100% - 32px));text-wrap:pretty;padding:10px 10px 10px 14px;border-radius:12px;background:var(--panel);box-shadow:var(--pop);font-size:13px;color:var(--fg)}
+.stale .btn{flex:none}
 .signc{display:grid;gap:10px;padding:14px;border-radius:12px;background:var(--panel);box-shadow:var(--lift);max-width:min(520px,100%)}
 .signt{font-size:13px;line-height:1.5;color:var(--mut);text-wrap:pretty}.signt b{color:var(--fg);font-weight:550}
 .smh{margin-top:-14px;min-width:0}.smh>div{padding-top:14px;display:flex;flex-direction:column}.smh>div:empty{padding-top:0}

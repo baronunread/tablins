@@ -12,6 +12,7 @@ export const Moon = () => <I d={<path d="M13 9.6A5.5 5.5 0 0 1 6.4 3 5.5 5.5 0 1
 export const Play = () => <I d={<path d="M5 3.5v9l7-4.5-7-4.5Z" />} />;
 export const Send = () => <I d={<path d="M8 13V3.5M4 7l4-4 4 4" />} />;
 export const Stop = () => <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2" /></svg>;
+export const PopOut = () => <I d={<><rect x="2.5" y="4.5" width="9" height="9" rx="1.5" /><path d="M7.5 2.5h6v6M13.5 2.5 8 8" /></>} />;
 export const External = () => <I d={<path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5 7.5 8.5" />} />;
 export const Back = () => <I d={<path d="M13 8H3M7 4 3 8l4 4" />} />;
 export const IcModels = () => <I d={<><rect x="4" y="4" width="8" height="8" rx="2" /><path d="M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2" /></>} />;

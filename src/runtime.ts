@@ -6,6 +6,7 @@ import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
 import { computerTool, limits, text, fail, sleepVm, needsSignin } from "./computer";
 import { boatReady } from "./auth";
+import { isStaleChunk, offerReload } from "./stale";
 import { deleteCred, loadCred, saveCred, type CredKind } from "./keys";
 import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
@@ -181,7 +182,10 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         if (m?.role === "assistant") {
           if (textId) { patchFeed(bot, textId, { streaming: false }); final = buf; }
           const u = m.usage; if (u) addSpend(bot, Number(u.cost?.total ?? 0), Number(u.input ?? 0), Number(u.output ?? 0));
-          if (m.stopReason === "error" && m.errorMessage) pushFeed(bot, { kind: "note", text: "Model error: " + String(m.errorMessage).slice(0, 240) });
+          if (m.stopReason === "error" && m.errorMessage) {
+            if (isStaleChunk(m.errorMessage)) { offerReload(); pushFeed(bot, { kind: "note", text: "tablins was updated while this tab was open. Reload to continue." }); }
+            else pushFeed(bot, { kind: "note", text: "Model error: " + String(m.errorMessage).slice(0, 240) });
+          }
         }
         break;
       }

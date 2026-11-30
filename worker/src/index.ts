@@ -97,7 +97,7 @@ async function boatAction(action: string, b: any, env: Env, a: Auth) {
     case "fork":
       return needId() || call("POST", `/sandboxes/${id}/fork`, { type: size(b.type), ttlSeconds: ttl(b.ttlSeconds), labels: { project: label } });
     case "host":
-      return needId() || call("POST", `/sandboxes/${id}/host`, { port: Math.min(Math.max(Number(b.port) | 0, 1024), 65535), public: b.public === true, title: String(b.title || "tablins").slice(0, 60) });
+      return needId() || call("POST", `/sandboxes/${id}/host`, { port: Math.min(Math.max(Number(b.port) | 0, 1024), 65535), public: b.public === true, localhost: b.localhost === true, title: String(b.title || "tablins").slice(0, 60) });
     case "desktop":
       return needId() || call("POST", `/sandboxes/${id}/desktop?theme=${b.theme === "light" ? "light" : "dark"}`, {});
     case "commands":

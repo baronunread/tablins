@@ -264,12 +264,16 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const port = Number(a.port) || 3000;
       await wake(v, signal);
       // Publish only a port that answers; otherwise the link opens on "upstream unavailable".
-      const probe = await boatApi("commands", { id: v.id, command: "curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:" + port + "/ || true", timeoutSeconds: 10 });
-      const code = Number(String(probe.data?.stdout ?? "").trim()) || 0;
+      // Also read which address it listens on: boat's link reaches the sandbox address, so a server bound to 127.0.0.1 or ::1
+      // only is published with boat's localhost relay (docs.boat.dev/hosting/how-it-works).
+      const probe = await boatApi("commands", { id: v.id, command: "curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:" + port + "/ || true; echo; ss -Hltn 'sport = :" + port + "' 2>/dev/null | awk '{print $4}'", timeoutSeconds: 10 });
+      const [codeLine = "", ...binds] = String(probe.data?.stdout ?? "").trim().split("\n");
+      const code = Number(codeLine.trim()) || 0;
+      const localOnly = binds.length > 0 && binds.every((b) => /^(127\.|\[::1\]|::1)/.test(b.trim()));
       if (probe.status === 200 && (code === 0 || code >= 500)) return fail(`Nothing answers on port ${port} yet (${code || "no connection"}). Start the server first (exec runs servers in the background by itself), for example: python3 -m http.server ${port} --bind 0.0.0.0 --directory ~/site. Then host again.`);
       if (a.public) await gate(bot, "vm.public", "wants to publish a public link", `Port ${port} of its computer, open to anyone who has the link.`, { background });
       await wake(v, signal);
-      const r = await boatApi("host", { id: v.id, port, public: a.public === true, title: a.title ?? "tablins" });
+      const r = await boatApi("host", { id: v.id, port, public: a.public === true, localhost: localOnly, title: a.title ?? "tablins" });
       if (r.status !== 200 || !r.data?.url) return fail(boatError(r));
       touch(v.id);
       sitePort.set(v.id, port);

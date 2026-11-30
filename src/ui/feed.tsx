@@ -9,7 +9,7 @@ import { UI } from "../jr";
 import { Face } from "./face";
 import { BoatSignIn } from "./controls";
 import { IconBtn } from "./ibtn";
-import { Arrow, Check, Chevron, Cross, Expand, External, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
+import { Arrow, Check, Chevron, Cross, Expand, External, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
@@ -71,12 +71,23 @@ const usdf = (n: number) => "$" + n.toFixed(3);
 // The computer. Booting is shown as it happens: a skeleton desktop with the real stages and elapsed time inside a framed
 // window, then the live desktop fades in over it when its page has loaded.
 const STAGES = ["Starting the computer", "Opening a browser", "Ready"];
+// Desktops shown in their own window. One window per computer: popping out again focuses or reloads it, never a second one.
+const poppedOut = new Set<string>();
+function popOut(vmId: string, url: string, title: string) {
+  const w = Math.min(1440, screen.availWidth - 80), h = Math.min(900, screen.availHeight - 80);
+  const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
+  window.open(url, "tablins-desktop-" + vmId, `popup,noopener,width=${w},height=${h},left=${left},top=${top}`);
+  poppedOut.add(vmId);
+  void title;
+}
+
 function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "computer" }>; latest: boolean }) {
   const vm = useStore((s) => s.vms.find((v) => v.id === item.vmId));
   const usd = useStore((s) => (vm ? botVmUsd(s, vm.bot) : 0));
   const visible = useVisible();
   const [open, setOpen] = useState(true);
   const [big, setBig] = useState(false);
+  const [popped, setPopped] = useState(() => poppedOut.has(item.vmId));
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -90,7 +101,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   // already up (a reload, coming back to the chat) goes straight to its desktop, with no stages and no 6 s wait.
   const boot = useRef(vm?.state === "starting" && Date.now() - item.at < 180000);
   const running = vm?.state === "running";
-  const live = latest && open && visible && running;
+  const live = latest && open && visible && running && !popped;
   useEffect(() => {
     if (!live) { setUrl(null); setLoaded(false); setReady(false); setOut(false); return; }
     let dead = false;
@@ -118,6 +129,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   if (deleted) cover = <div className="msg2">This computer was deleted.</div>;
   else if (vm.state === "asleep") cover = <div className="msg2">Asleep. It wakes in a few seconds.<button className="btn sm" onClick={() => { setOpen(true); void wake(vm); }}>Wake it</button></div>;
   else if (!latest) cover = <div className="msg2">The current desktop is further down.</div>;
+  else if (popped) cover = <div className="msg2">Open in its own window.<button className="btn sm" onClick={() => { poppedOut.delete(item.vmId); setPopped(false); }}>Show here</button></div>;
   else if (!visible) cover = <div className="msg2">Paused while this tab is hidden.</div>;
   else if (err) cover = <div className="msg2">{err}<button className="btn sm" onClick={() => setTries(tries + 1)}>Try again</button></div>;
   const stages = (
@@ -135,6 +147,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
         <Face name={vm.bot} size={28} />
         <div className="m"><b>{title}</b><span>{meta}</span></div>
         <span className="r">
+          {live && url && <IconBtn label="Pop out" onClick={() => { popOut(item.vmId, url, title); setPopped(true); }}><PopOut /></IconBtn>}
           {live && <IconBtn label={big ? "Shrink" : "Expand"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>}
           {running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}
         </span>
