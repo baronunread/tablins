@@ -39,7 +39,7 @@ export type FeedItem = { id: string; at: number; bot: string } & (
 );
 export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
 
-export type VmRec = { id: string; bot: string; label: string; state: "starting" | "running" | "asleep" | "deleting"; runningSince: number | null; accruedSec: number; lastUsed: number; day: string };
+export type VmRec = { id: string; bot: string; label: string; state: "starting" | "running" | "asleep" | "deleting"; runningSince: number | null; accruedSec: number; lastUsed: number; day: string; shared?: boolean }; // shared: serves a public link, so idle sleep and closing the tab leave it running
 export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string; on?: string; thought?: string }; // thought: the tail of the reasoning the model is streaming // on: the teammate this bot is waiting for (handoff)
 export type Spend = { day: string; usd: number; tokensIn: number; tokensOut: number };
 export type ModelChoice = { provider: ProviderId | "emulator"; id: string };

@@ -164,7 +164,7 @@ function LinkCard({ item, bot }: { item: Extract<FeedItem, { kind: "link" }>; bo
   return (
     <div className="link">
       <span className="thumb">{!asleep && <FramePreviewBox url={item.url} title={item.title} />}</span>
-      <div className="m"><span className="u" title={host}>{host}</span><small>{gone ? "Deleted. This link no longer works." : asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · from ${bot}'s computer · public`}</small></div>
+      <div className="m"><span className="u" title={host}>{host}</span><small>{gone ? "Deleted. This link no longer works." : asleep ? "Asleep. The link only works while its computer is awake." : `${item.title} · from ${bot}'s computer · public, stays up about an hour`}</small></div>
       <span className="r">
         {!gone && asleep && vm && <button className="btn sm" onClick={() => void wake(vm)}>Wake</button>}
         {!gone && <a className="btn sm pri" href={item.url} target="_blank" rel="noopener noreferrer">Open <External /></a>}

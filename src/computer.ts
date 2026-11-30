@@ -104,13 +104,14 @@ export function startIdleWatcher() {
     for (const v of s.vms) {
       if (v.state !== "running") continue;
       const busy = ["thinking", "working", "needs"].includes(s.status[v.bot]?.state ?? "");
-      if (!busy && Date.now() - v.lastUsed > s.settings.idleSleepSec * 1000) void sleepVm(v.id);
+      // A computer serving a public link keeps running (boat stops it at its ttl), so a link you shared keeps working.
+      if (!busy && !v.shared && Date.now() - v.lastUsed > s.settings.idleSleepSec * 1000) void sleepVm(v.id);
     }
   }, 5000);
 }
 // Best effort: closing the tab stops what is running (boat's own ttl is the backstop).
 export function stopAllOnClose() {
-  for (const v of get().vms) if (v.state === "running" || v.state === "starting") void boatApi("stop", { id: v.id }, { keepalive: true });
+  for (const v of get().vms) if ((v.state === "running" || v.state === "starting") && !v.shared) void boatApi("stop", { id: v.id }, { keepalive: true });
 }
 
 // Find our VMs again after a reload.
@@ -183,6 +184,19 @@ export function computerTool(bot: string, o: { background?: boolean } = {}) {
   };
 }
 
+/** Commands that start a long-running web server (and are not already backgrounded). */
+export function serverCommand(cmd: string): boolean {
+  if (/(^|[;&|]\s*)(nohup|setsid)\b|&\s*$|\bdisown\b/.test(cmd.trim())) return false;
+  return /\b(python3? -m http\.server|npx (-y )?(serve|http-server|vite)|http-server\b|serve (-s|-l|\.)|npm (run )?(dev|start|serve|preview)\b|bun (run )?(dev|start)\b|vite( |$)|node \S*(server|app|index)\.m?js\b|php -S)/.test(cmd);
+}
+/** Run a server command detached, wait a moment, and print the start of its log. */
+export function backgrounded(cmd: string): string {
+  const q = cmd.replace(/'/g, "'\\''");
+  // setsid puts it in its own session, so it outlives the command runner's process group; nohup where setsid is missing.
+  const run = "sh -c '" + q + "' > /tmp/server.log 2>&1 < /dev/null";
+  return "if command -v setsid >/dev/null 2>&1; then setsid -f " + run + "; else nohup " + run + " & fi; sleep 3; echo \"started in the background (log: /tmp/server.log)\"; tail -n 5 /tmp/server.log";
+}
+
 /** Bots whose computer action failed because you are signed out of boat during the current turn. */
 export const needsSignin = new Set<string>();
 
@@ -226,7 +240,10 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       await wake(v, signal);
       setStatus(bot, { state: "working", line: browser ? "Using the browser…" : "Running a command…" });
       const sec = Math.min(Math.max(Number(a.timeoutSec) || 60, 1), 300);
-      const r = await boatApi("commands", { id: v.id, command: cmd, timeoutSeconds: sec });
+      // A web server never exits: run in the foreground it holds the command until the timeout and dies with it.
+      // Such commands start in the background instead, and the result shows the first lines of its log.
+      const srv = serverCommand(cmd);
+      const r = await boatApi("commands", { id: v.id, command: srv ? backgrounded(cmd) : cmd, timeoutSeconds: srv ? 30 : sec });
       touch(v.id);
       if (a.target) bumpForks(bot);
       if (r.status !== 200) return fail(boatError(r));
@@ -245,12 +262,18 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
     case "host": {
       const v = need(a.target);
       const port = Number(a.port) || 3000;
+      await wake(v, signal);
+      // Publish only a port that answers; otherwise the link opens on "upstream unavailable".
+      const probe = await boatApi("commands", { id: v.id, command: "curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:" + port + "/ || true", timeoutSeconds: 10 });
+      const code = Number(String(probe.data?.stdout ?? "").trim()) || 0;
+      if (probe.status === 200 && (code === 0 || code >= 500)) return fail(`Nothing answers on port ${port} yet (${code || "no connection"}). Start the server first (exec runs servers in the background by itself), for example: python3 -m http.server ${port} --bind 0.0.0.0 --directory ~/site. Then host again.`);
       if (a.public) await gate(bot, "vm.public", "wants to publish a public link", `Port ${port} of its computer, open to anyone who has the link.`, { background });
       await wake(v, signal);
       const r = await boatApi("host", { id: v.id, port, public: a.public === true, title: a.title ?? "tablins" });
       if (r.status !== 200 || !r.data?.url) return fail(boatError(r));
       touch(v.id);
       sitePort.set(v.id, port);
+      if (a.public === true) upsertVm({ id: v.id, shared: true });
       void openOnDesktop(v.id, port, bot);
       pushFeed(bot, { kind: "link", vmId: v.id, url: r.data.url, title: String(a.title ?? "Live site") });
       return text(`The link is live and shown in the chat (${r.data.access === "public" ? "public" : "private"}).`, { access: r.data.access });
