@@ -3,15 +3,17 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { models, getModel, getApiKey } from "./model";
 import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
-import { computerTool, limits, text, fail } from "./computer";
-import { gate, denyAll, Denied } from "./perms";
+import { computerTool, limits, text, fail, sleepVm } from "./computer";
+import { forgetKeys } from "./keys";
+import { gate, denyAll, Denied, onDecision, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
-import { get, set, pushFeed, patchFeed, setStatus, addSpend, type FeedItem } from "./store";
+import { get, set, pushFeed, patchFeed, setStatus, addSpend, uid, needsKey, BOTS, type FeedItem, type Step } from "./store";
 import { kvGet, kvSet } from "./db";
 
 const agents = new Map<string, Agent>();
 const busy = new Set<string>();
+const stopped = new Set<string>(); // bots the user stopped during the current run
 export const isBusy = (bot: string) => busy.has(bot);
 
 // ---- tools -----------------------------------------------------------------------------------------------------------
@@ -19,7 +21,7 @@ const wrap = (bot: string, perm: "files" | "shell", tool: any, bg: boolean) => (
   ...tool,
   async execute(id: string, a: any, signal?: AbortSignal) {
     try {
-      await gate(bot, perm, perm === "files" ? "Edit files?" : "Run a command?", `${tool.label}: ${String(a?.path ?? a?.command ?? "").slice(0, 120)}`, { background: bg });
+      await gate(bot, perm, perm === "files" ? "wants to edit files" : "wants to run a command", `${tool.label}: ${String(a?.path ?? a?.command ?? "").slice(0, 120)}`, { background: bg });
       setStatus(bot, { state: "working", line: perm === "files" ? "Editing files…" : "Running a command…" });
       return await tool.execute(id, a, signal);
     } catch (e: any) { return fail(String(e?.message ?? e)); }
@@ -30,7 +32,7 @@ export function toolsFor(bot: string, bg = false): any[] {
   const lin = botTools(bot) as any;
   const web = webTools() as any;
   const webWrapped = (t: any) => ({ ...t, async execute(id: string, a: any, s?: AbortSignal) {
-    try { await gate(bot, "web", "Read the web?", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
+    try { await gate(bot, "web", "wants to read the web", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
   } });
   const handoff = {
     name: "handoff", label: "Hand off", description: "Give a task to a teammate and wait for their reply. to is Builder or Scout.",
@@ -39,10 +41,10 @@ export function toolsFor(bot: string, bg = false): any[] {
     async execute(_id: string, a: { to: string; task: string }, signal?: AbortSignal) {
       try {
         if (!botNames.includes(a.to) || a.to === bot) return fail("Unknown teammate.");
-        await gate(bot, "bots", `Message ${a.to}?`, a.task, { background: bg });
+        await gate(bot, "bots", `wants to message ${a.to}`, a.task, { background: bg });
         const note = { kind: "handoff" as const, from: bot, to: a.to, task: a.task };
         pushFeed(bot, note); pushFeed(a.to, note);
-        setStatus(bot, { state: "idle", line: `Waiting on ${a.to}` });
+        setStatus(bot, { state: "working", line: `Waiting on ${a.to}` });
         const reply = await send(a.to, `[from ${bot}] ${a.task}`, { from: bot, signal });
         return text(`${a.to} replied: ${reply || "(no text)"}`);
       } catch (e: any) { return fail(String(e?.message ?? e)); }
@@ -64,7 +66,7 @@ export function toolsFor(bot: string, bg = false): any[] {
     async execute(_id: string, a: { bot: string; cron: string; task: string }) {
       try {
         if (!botNames.includes(a.bot) || !/^(\S+\s+){4}\S+$/.test(a.cron)) return fail("Bad bot or cron expression.");
-        await gate(bot, "schedule", "Schedule a routine?", `${a.bot}: ${a.task} (${a.cron}). Only runs while this tab is open.`, { background: bg });
+        await gate(bot, "schedule", "wants to schedule a routine", `${a.bot}: ${a.task} (${a.cron}). Only runs while this tab is open.`, { background: bg });
         await addRoutine({ bot: a.bot, cron: a.cron, task: a.task }, (b, t) => void send(b, `[routine] ${t}`, { background: true }));
         return text("Scheduled. It runs while this tab is open.");
       } catch (e: any) { return fail(String(e?.message ?? e)); }
@@ -119,7 +121,25 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   if (o.background) a.state.tools = toolsFor(bot, true);
   else a.state.tools = toolsFor(bot, false);
   if (!o.from && !o.background) pushFeed(bot, { kind: "user", text: textIn });
-  let stepsId: string | null = null, steps: string[] = [], textId: string | null = null, buf = "", uiId: string | null = null, final = "";
+  stopped.delete(bot);
+  let stepsId: string | null = null, textId: string | null = null, buf = "", uiId: string | null = null, final = "";
+  // Steps are one quiet list per stretch of work. A step that waits behind an approval is placed after that approval, and a
+  // group is only extended while it is still the last thing in the chat, so the order on screen is the order it happened.
+  const byCall = new Map<string, Step>(), placed = new Set<string>(), held: Step[] = [];
+  const stepItem = (id: string) => (get().feeds[bot] ?? []).find((i) => i.kind === "steps" && i.items?.some((x) => x.id === id));
+  const place = (st: Step) => {
+    if (placed.has(st.id)) return;
+    placed.add(st.id);
+    const last = (get().feeds[bot] ?? []).at(-1);
+    if (stepsId && last?.id === stepsId && last.kind === "steps") patchFeed(bot, stepsId, { items: [...last.items, st] });
+    else stepsId = pushFeed(bot, { kind: "steps", items: [st] });
+  };
+  const finish = (st: Step, state: Step["state"]) => {
+    st.state = state;
+    const it = stepItem(st.id);
+    if (it && it.kind === "steps") patchFeed(bot, it.id, { items: it.items.map((x) => (x.id === st.id ? { ...x, state } : x)) });
+  };
+  const unDecide = onDecision((b) => { if (b === bot) { const h = held.splice(0); h.forEach(place); } });
   setStatus(bot, { state: "thinking", line: "Thinking…" });
   const unsub = a.subscribe((e: any) => {
     switch (e.type) {
@@ -128,7 +148,7 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
         const ev = e.assistantMessageEvent;
         if (ev?.type === "text_delta") {
           buf += ev.delta;
-          if (!textId) { stepsId = null; steps = []; textId = pushFeed(bot, { kind: "text", text: buf, streaming: true }); }
+          if (!textId) { stepsId = null; textId = pushFeed(bot, { kind: "text", text: buf, streaming: true }); }
           else patchFeed(bot, textId, { text: buf });
         }
         const tc = e.message?.content?.find?.((c: any) => c.type === "toolCall" && c.name === "show_ui");
@@ -146,38 +166,59 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
       }
       case "tool_execution_start": {
         if (e.toolName === "show_ui") break;
-        const label = stepLabel(e.toolName, e.args);
-        steps.push(label);
-        if (!stepsId) stepsId = pushFeed(bot, { kind: "steps", text: steps.join(" · ") }); else patchFeed(bot, stepsId, { text: steps.join(" · ") });
+        const st: Step = { id: uid(), label: stepLabel(e.toolName, e.args), state: "run", at: Date.now() };
+        byCall.set(e.toolCallId ?? e.toolName, st);
+        // The tool asks for approval a moment after it starts; wait one tick to see whether it did.
+        setTimeout(() => { if (placed.has(st.id)) return; if (hasOpenApproval(bot)) held.push(st); else place(st); }, 0);
         break;
       }
-      case "tool_execution_end":
-        if (e.isError && stepsId && e.toolName !== "show_ui") { steps[steps.length - 1] += " (failed)"; patchFeed(bot, stepsId, { text: steps.join(" · ") }); }
+      case "tool_execution_end": {
+        if (e.toolName === "show_ui") break;
+        const st = byCall.get(e.toolCallId ?? e.toolName);
+        if (!st) break;
+        const final = e.isError ? (stopped.has(bot) ? "stopped" : "fail") : "ok";
+        if (!placed.has(st.id)) { held.splice(held.indexOf(st) >>> 0, 1); st.state = final; place(st); } else finish(st, final);
         break;
+      }
     }
   });
-  const onAbort = () => a.abort();
+  const onAbort = () => { stopped.add(bot); a.abort(); };
   o.signal?.addEventListener("abort", onAbort);
   try {
     await a.prompt(textIn);
     await a.waitForIdle();
     saveAgent(bot, a);
+    if (stopped.has(bot)) { setStatus(bot, { state: "idle", line: "Stopped" }); pushFeed(bot, { kind: "note", text: `You stopped ${bot}.` }); return ""; }
     setStatus(bot, { state: "idle", line: final ? "Done" : "Idle" });
     return final;
   } catch (e: any) {
+    if (stopped.has(bot)) { setStatus(bot, { state: "idle", line: "Stopped" }); pushFeed(bot, { kind: "note", text: `You stopped ${bot}.` }); return ""; }
     if (!(e instanceof Denied)) pushFeed(bot, { kind: "note", text: String(e?.message ?? e).slice(0, 240) });
-    setStatus(bot, { state: "error", line: "Stopped" });
+    setStatus(bot, { state: "error", line: "Hit an error" });
     return "";
   } finally {
-    unsub(); o.signal?.removeEventListener("abort", onAbort);
+    unsub(); unDecide(); o.signal?.removeEventListener("abort", onAbort);
     busy.delete(bot);
     if (get().status[bot].state === "thinking" || get().status[bot].state === "working") setStatus(bot, { state: "idle", line: "Idle" });
   }
 }
 
+// A short plain-words label for a shell command, so the steps list reads like what happened.
+export function cmdLabel(cmd: string, target?: string): string {
+  const c = cmd.trim(), on = target ? ` on ${target}` : "";
+  const files = [...c.matchAll(/cat\s*>\s*(\S+)\s*<</g)].map((m) => m[1]!.replace(/^~?\/?site\//, ""));
+  if (files.length) return `wrote ${[...new Set(files)].join(", ")}${on}`;
+  if (/agent-browser/.test(c) && /(npm i|agent-browser install)/.test(c)) return "set up the browser tool";
+  const open = /agent-browser\s+open\s+(\S+)/.exec(c);
+  if (open) return `opened ${open[1]!.replace(/^https?:\/\//, "").replace(/[/?#].*$/, "")} in Chrome${/screenshot/.test(c) ? " and took a screenshot" : ""}`;
+  if (/http\.server/.test(c)) return `started the web server${on}`;
+  if (/^curl\b|&&\s*curl\b|;\s*curl\b/.test(c)) return "checked the site responds";
+  const w = c.replace(/\s+/g, " ");
+  return `ran ${w.length > 36 ? w.slice(0, 36) + "…" : w}${on}`;
+}
 function stepLabel(tool: string, a: any): string {
   switch (tool) {
-    case "computer": return ({ create: "started a computer", exec: "ran a command", desktop: "opened the desktop", host: "published a link", read_image: "pulled a screenshot", limits: "checked limits", stop: "put it to sleep", resume: "woke it up", delete: "deleted a computer", fork_styles: "copied the computer" } as any)[a?.action] ?? "used the computer";
+    case "computer": return a?.action === "exec" ? cmdLabel(String(a?.command ?? ""), a?.target) : ({ create: "started a computer", desktop: "opened its desktop", host: "published a link", read_image: "pulled a screenshot", limits: "checked limits", stop: "put it to sleep", resume: "woke it up", delete: "deleted a computer", fork_styles: "copied the computer" } as any)[a?.action] ?? "used the computer";
     case "write_file": return `wrote ${String(a?.path ?? "a file")}`;
     case "read_file": return `read ${String(a?.path ?? "a file")}`;
     case "web_search": return `searched "${String(a?.query ?? "").slice(0, 40)}"`;
@@ -191,15 +232,26 @@ function stepLabel(tool: string, a: any): string {
 
 // User entry point: "@Builder do X" goes to Builder from any chat.
 export function submit(currentBot: string, input: string) {
+  if (needsKey(get())) return;
   const to = mentionOf(input) ?? currentBot;
   const clean = to !== currentBot ? input.replace(/@(chief of staff|chief|builder|scout)\b\s*/i, "") : input;
   set({ selected: to });
   void send(to, clean);
 }
 export function interrupt(bot: string) {
+  stopped.add(bot);
   denyAll(bot);
   agents.get(bot)?.abort();
   agents.get(bot)?.clearAllQueues();
 }
 export function resetConversations() { agents.clear(); }
+
+// Forget the key: stop whatever is running first (bots, then their computers), wipe the key, keep every chat on screen.
+export async function forgetModelKey() {
+  for (const b of BOTS) if (busy.has(b)) interrupt(b);
+  await Promise.all(get().vms.filter((v) => v.state === "running").map((v) => sleepVm(v.id).catch(() => {})));
+  await forgetKeys();
+  agents.clear();
+  set((x) => ({ hasKey: false, settings: { ...x.settings, mode: "none" } }));
+}
 export const feedOf = (bot: string): FeedItem[] => get().feeds[bot] ?? [];

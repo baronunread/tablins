@@ -15,7 +15,8 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
   const prev = get().status[bot];
   setStatus(bot, { state: "needs", line: "Needs your OK" });
   // The user is probably watching whoever handed the work over: bring them to the question.
-  if (get().status[get().selected]?.state === "idle") set({ selected: bot });
+  const there = get().status[get().selected];
+  if (there?.state === "idle" || there?.line.startsWith("Waiting on")) set({ selected: bot });
   notify(bot, title);
   try {
     await new Promise<void>((resolve, reject) => waiters.set(itemId, { resolve, reject, bot, itemId }));
@@ -25,19 +26,26 @@ export async function gate(bot: string, perm: PermType, title: string, detail: s
   }
 }
 
-export function decide(bot: string, itemId: string, choice: "allow" | "always" | "deny") {
+// The runtime listens so it can place a step after the approval it waited on.
+const decisionListeners = new Set<(bot: string) => void>();
+export const onDecision = (f: (bot: string) => void) => { decisionListeners.add(f); return () => { decisionListeners.delete(f); }; };
+
+export function decide(bot: string, itemId: string, choice: "allow" | "always" | "deny" | "cancel") {
   const w = waiters.get(itemId);
   const item = get().feeds[bot]?.find((i) => i.id === itemId);
   if (!w || !item || item.kind !== "approval") return;
   if (choice === "always") set((s) => ({ settings: { ...s.settings, perms: { ...s.settings.perms, [item.perm]: "allow" } } }));
-  patchFeed(bot, itemId, { status: choice === "deny" ? "denied" : "allowed", always: choice === "always" });
+  patchFeed(bot, itemId, { status: choice === "deny" ? "denied" : choice === "cancel" ? "expired" : "allowed", always: choice === "always" });
   if (choice === "deny") w.reject(new Denied("The user said no. Do not retry this; carry on without it or say what you could not do."));
+  else if (choice === "cancel") w.reject(new Denied("The user stopped you. Do not continue."));
   else w.resolve();
+  decisionListeners.forEach((f) => f(bot));
 }
-// Stop/interrupt: every pending question of that bot is answered "no".
+// Stop/interrupt: every open question of that bot is cancelled (not refused).
 export function denyAll(bot: string) {
-  for (const w of [...waiters.values()]) if (w.bot === bot) decide(bot, w.itemId, "deny");
+  for (const w of [...waiters.values()]) if (w.bot === bot) decide(bot, w.itemId, "cancel");
 }
+export const hasOpenApproval = (bot: string) => [...waiters.values()].some((w) => w.bot === bot);
 
 // ---- needs-you inbox: count in the tab title + a browser notification ---------------------------------------
 const baseTitle = "tabots";

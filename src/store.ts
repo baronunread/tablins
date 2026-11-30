@@ -19,11 +19,12 @@ export const DEFAULT_PERMS: Record<PermType, PermMode> = {
   files: "allow", shell: "allow", web: "allow", browser: "allow", bots: "allow", schedule: "ask", "vm.create": "ask", "vm.delete": "ask", "vm.public": "ask",
 };
 
+export type Step = { id: string; label: string; state: "run" | "ok" | "fail" | "stopped"; at: number };
 export type FeedItem = { id: string; at: number; bot: string } & (
   | { kind: "user"; text: string }
   | { kind: "text"; text: string; streaming?: boolean }
-  | { kind: "steps"; text: string }
-  | { kind: "approval"; perm: PermType; title: string; detail: string; status: "pending" | "allowed" | "denied"; always?: boolean }
+  | { kind: "steps"; items: Step[]; text?: string }
+  | { kind: "approval"; perm: PermType; title: string; detail: string; status: "pending" | "allowed" | "denied" | "expired"; always?: boolean }
   | { kind: "computer"; vmId: string }
   | { kind: "link"; vmId: string; url: string; title: string }
   | { kind: "image"; dataUrl: string; caption: string }
@@ -96,7 +97,19 @@ export function patchFeed(bot: string, id: string, p: Record<string, any>) {
   set((s) => ({ feeds: { ...s.feeds, [bot]: (s.feeds[bot] ?? []).map((i) => (i.id === id ? ({ ...i, ...p } as FeedItem) : i)) } }));
 }
 export const setStatus = (bot: string, st: Status) => set((s) => ({ status: { ...s.status, [bot]: st } }));
+// One source of truth for what a bot is doing: the raw status, overridden by anything that waits on the user.
+export function statusOf(s: State, bot: string): Status {
+  const raw = s.status[bot] ?? { state: "asleep", line: "Not started" };
+  const feed = s.feeds[bot] ?? [];
+  if (feed.some((i) => i.kind === "forks" && !i.picked && i.styles.length > 1)) return { state: "needs", line: "Pick a style" };
+  if (feed.some((i) => i.kind === "approval" && i.status === "pending")) return { state: "needs", line: "Needs your OK" };
+  return raw;
+}
+export const isActive = (st: Status) => st.state === "thinking" || st.state === "working" || st.state === "needs";
+export const needsKey = (s: State) => !s.hasKey && s.settings.mode === "none";
 export function addSpend(bot: string, usd: number, tin: number, tout: number) {
+  // The dev emulator prices tokens like the real model; that is not money anyone spends.
+  if (get().settings.mode === "emulator") usd = 0;
   set((s) => {
     const cur = s.spend[bot]?.day === today() ? s.spend[bot]! : { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 };
     return { spend: { ...s.spend, [bot]: { ...cur, usd: cur.usd + usd, tokensIn: cur.tokensIn + tin, tokensOut: cur.tokensOut + tout } } };
@@ -132,8 +145,8 @@ export async function load() {
   const saved: any = await kvGet("app");
   if (saved) {
     const base = initial();
-    // Pending approvals from an earlier visit can never be answered: mark them denied.
-    const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "denied" } : i))]));
+    // The agent that asked lived in the old page, so it cannot resume: an open request has expired (it was not refused).
+    const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "expired" } : i))]));
     state = { ...base, feeds: { ...base.feeds, ...feeds }, vms: saved.vms ?? [], spend: { ...base.spend, ...(saved.spend ?? {}) }, settings: { ...base.settings, ...(saved.settings ?? {}), perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) } }, selected: saved.selected ?? base.selected, onboarded: !!saved.onboarded };
   }
   state = { ...state, ready: true };

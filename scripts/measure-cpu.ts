@@ -1,3 +1,4 @@
+export {};
 // Usage: bun measure-cpu.ts <seconds>
 // Samples cumulative CPU time (ps) of every T3 Code helper process before and after, prints CPU% (of one core) and RSS per process.
 const secs = Number(process.argv[2] ?? 30);

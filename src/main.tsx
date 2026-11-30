@@ -22,8 +22,8 @@ async function init() {
   set((s) => ({ hasKey, settings: { ...s.settings, mode: hasKey ? "anthropic" : mode === "emulator" ? "emulator" : "none" } }));
   // Owner dev mode is only offered by the local dev Worker; remember the choice on this device.
   try { if (get().config?.ownerDev && localStorage.getItem("tabots.owner") === "1") useOwnerDev(); } catch {}
-  if (get().onboarded && (hasKey || get().settings.mode === "emulator")) set({ status: Object.fromEntries(BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }])) as any });
-  else set({ onboarded: false });
+  // Without a key a returning user still sees their chats; the composer asks for a key.
+  if (get().onboarded) set({ status: Object.fromEntries(BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }])) as any });
   startIdleWatcher();
   await adopt();
 }
