@@ -130,7 +130,7 @@ export async function adopt() {
 // What a bot's desktop shows. A fresh boat desktop is an empty white screen (no windows, no wallpaper), so the tool dresses it:
 // a dark wallpaper (the desktop repaints when ~/.config/boat/wallpaper.png appears) and a Chrome window, first on a quiet welcome page, then on the site once it is served. Best effort and
 // never awaited: the commands run detached in the guest, so a failure leaves the plain desktop and nothing else.
-const WELCOME = (bot: string) => `<!doctype html><meta charset=utf-8><title>${bot}'s computer</title><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#16181d;color:#e8eaed;font:15px/1.5 system-ui,sans-serif}main{text-align:center}h1{font-size:20px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}p{margin:0;color:#8b919a}</style><main><h1>${bot}'s computer is ready</h1><p>The site shows up here as soon as it is built.</p></main>`;
+const WELCOME = (bot: string) => `<!doctype html><meta charset=utf-8><title>${bot}'s computer</title><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#16181d;color:#e8eaed;font:15px/1.5 system-ui,sans-serif}main{text-align:center}h1{font-size:20px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}p{margin:0;color:#8b919a}</style><main><h1>${bot}'s computer is ready</h1><p>Whatever it works on shows up here.</p></main>`;
 const OPEN = `PORT="$1"
 export DISPLAY=:0 GOOGLE_API_KEY=x GOOGLE_DEFAULT_CLIENT_ID=x GOOGLE_DEFAULT_CLIENT_SECRET=x
 [ -f ~/.config/boat/wallpaper.png ] || { mkdir -p ~/.config/boat; convert -size 1920x1080 gradient:"#262a33-#14161a" ~/.config/boat/wallpaper.png; }
@@ -282,7 +282,7 @@ async function forkStyles(bot: string, a: any, signal: AbortSignal | undefined, 
     const id = idOf(r);
     if (!id) return { name, err: boatError(r) };
     upsertVm({ id, bot, label: name, state: "starting", lastUsed: Date.now() });
-    try { await waitState(id, READY, 90000, signal); } catch (e: any) { return { name, id, err: String(e?.message) }; }
+    try { await waitState(id, READY, 90000, signal); } catch (e: any) { void removeVm(id); return { name, id, err: String(e?.message) }; } // a copy that never came up is not left half-registered
     markRunning(id);
     sitePort.set(id, port);
     return { name, id };

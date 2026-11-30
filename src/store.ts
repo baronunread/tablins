@@ -147,7 +147,7 @@ export async function load() {
   if (saved) {
     const base = initial();
     // The agent that asked lived in the old page, so it cannot resume: an open request has expired (it was not refused).
-    const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "expired" } : i))]));
+    const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "expired" } : i.kind === "steps" && i.items?.some((x) => x.state === "run") ? { ...i, items: i.items.map((x) => (x.state === "run" ? { ...x, state: "stopped" as const } : x)) } : i))]));
     state = { ...base, feeds: { ...base.feeds, ...feeds }, vms: saved.vms ?? [], spend: { ...base.spend, ...(saved.spend ?? {}) }, settings: { ...base.settings, ...(saved.settings ?? {}), perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) } }, selected: saved.selected ?? base.selected, onboarded: !!saved.onboarded };
   }
   state = { ...state, ready: true };

@@ -6,7 +6,7 @@
    warm = needs you, nothing else is tinted. */
 :root{
   --bg:#f7f7f5;--panel:#fff;--sub:#f0f0ee;--sub2:#e8e8e5;--line:#e6e6e2;--fg:#1a1a1e;--mut:#5f5f69;--faint:#8b8b95;
-  --warm:#a85a08;--warmbg:#fbf4ea;--warmline:#ecd6b6;--bad:#c13030;--ring:#4a78e8;
+  --warm:#a85a08;--warmbg:#fbf4ea;--warmline:#e0bf8c;--bad:#c13030;--ring:#4a78e8;
   --btn:#1a1a1e;--btnfg:#fff;--screen:#16181d;
   --lift:0 0 0 1px rgb(0 0 0/.06),0 1px 2px rgb(0 0 0/.04),0 4px 12px -2px rgb(0 0 0/.05);
   --pop:0 0 0 1px rgb(0 0 0/.07),0 8px 24px -4px rgb(0 0 0/.14),0 2px 6px rgb(0 0 0/.06);
@@ -17,7 +17,7 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   --bg:#0f1012;--panel:#151618;--sub:#1d1e21;--sub2:#26272b;--line:#26272b;--fg:#ececef;--mut:#a0a0a9;--faint:#72727c;
-  --warm:#f0b35a;--warmbg:#1f1a12;--warmline:#4a3a22;--bad:#ff7b72;--ring:#7ea0f5;
+  --warm:#f0b35a;--warmbg:#1f1a12;--warmline:#5a4526;--bad:#ff7b72;--ring:#7ea0f5;
   --btn:#ececef;--btnfg:#0f1012;
   --lift:0 0 0 1px rgb(255 255 255/.07),0 1px 2px rgb(0 0 0/.4),0 4px 12px -2px rgb(0 0 0/.35);
   --pop:0 0 0 1px rgb(255 255 255/.09),0 8px 28px -4px rgb(0 0 0/.6);
@@ -25,7 +25,7 @@
 }}
 :root[data-theme=dark]{
   --bg:#0f1012;--panel:#151618;--sub:#1d1e21;--sub2:#26272b;--line:#26272b;--fg:#ececef;--mut:#a0a0a9;--faint:#72727c;
-  --warm:#f0b35a;--warmbg:#1f1a12;--warmline:#4a3a22;--bad:#ff7b72;--ring:#7ea0f5;
+  --warm:#f0b35a;--warmbg:#1f1a12;--warmline:#5a4526;--bad:#ff7b72;--ring:#7ea0f5;
   --btn:#ececef;--btnfg:#0f1012;
   --lift:0 0 0 1px rgb(255 255 255/.07),0 1px 2px rgb(0 0 0/.4),0 4px 12px -2px rgb(0 0 0/.35);
   --pop:0 0 0 1px rgb(255 255 255/.09),0 8px 28px -4px rgb(0 0 0/.6);
@@ -103,7 +103,7 @@ a{color:inherit}
 
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
 .hd{min-height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
-.hd b{font-weight:600}
+.hd b{font-weight:600;white-space:nowrap}
 .hd .st{color:var(--mut);font-size:13px;display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hd .st span{overflow:hidden;text-overflow:ellipsis}
 .hd .sp{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--mut);font-size:12.5px;white-space:nowrap}
@@ -130,8 +130,9 @@ a{color:inherit}
 
 /* Steps: one quiet, collapsible list */
 .steps{font-size:12.5px;color:var(--mut)}
-.steps summary{display:inline-flex;align-items:center;gap:5px;cursor:pointer;list-style:none;border-radius:6px;padding:1px 4px 1px 0;user-select:none}
+.steps summary{display:flex;max-width:100%;align-items:center;gap:5px;cursor:pointer;list-style:none;border-radius:6px;padding:1px 4px 1px 0;user-select:none}
 .steps summary::-webkit-details-marker{display:none}
+.steps summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .steps summary svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:rotate .15s var(--ease);flex:none}
 .steps[open] summary svg{rotate:90deg}
 @media (hover:hover){.steps summary:hover{color:var(--fg)}}
@@ -159,7 +160,7 @@ a{color:inherit}
 
 /* The approval: a calm request, the same for every kind. Neutral surface; warm only while it waits for you. */
 .ap{border-radius:14px;padding:12px 12px 10px;background:var(--panel);box-shadow:var(--lift);max-width:480px;width:100%;display:grid;gap:3px;transition-property:box-shadow,background-color;transition-duration:.2s;transition-timing-function:var(--ease)}
-.ap[data-status=pending]{background:var(--warmbg);box-shadow:0 0 0 1px var(--warmline),0 4px 12px -2px rgb(0 0 0/.05)}
+.ap[data-status=pending]{box-shadow:0 0 0 1px var(--warmline),0 4px 12px -2px rgb(0 0 0/.06)}
 .ap .q{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;min-width:0}
 .ap .q span{min-width:0;overflow-wrap:anywhere}
 .ap .d{color:var(--mut);font-size:13px;margin:0 0 0 28px;overflow-wrap:anywhere}

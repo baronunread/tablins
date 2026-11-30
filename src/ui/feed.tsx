@@ -204,7 +204,8 @@ function Steps({ item }: { item: Extract<FeedItem, { kind: "steps" }> }) {
   const items: Step[] = item.items ?? (item.text ?? "").split(" · ").filter(Boolean).map((t, i) => ({ id: String(i), label: t.replace(/ \(failed\)$/, ""), state: t.endsWith("(failed)") ? "fail" as const : "ok" as const, at: 0 }));
   const run = items.find((x) => x.state === "run");
   const bad = items.filter((x) => x.state === "fail").length;
-  const summary = run ? `${run.label}…` : `${items.length} step${items.length === 1 ? "" : "s"}${bad ? ` · ${bad} didn't work` : ""}`;
+  // A short group says what it did; a long one just counts.
+  const summary = run ? `${run.label}…` : items.length <= 2 ? items.map((x) => x.label + (x.state === "fail" ? " (didn't work)" : x.state === "stopped" ? " (stopped)" : "")).join(" · ") : `${items.length} steps${bad ? ` · ${bad} didn't work` : ""}`;
   return (
     <details className="steps">
       <summary><Chevron /><span>{summary}</span></summary>
@@ -291,8 +292,11 @@ const STALE = /\bpick (the one|one|a style)\b/i;
 
 export function Feed({ bot }: { bot: string }) {
   const all = useStore((s) => s.feeds[bot] ?? []);
-  const pickedAt = useStore((s) => Math.min(Infinity, ...Object.values(s.feeds).flat().filter((i) => i.kind === "forks" && i.picked).map((i) => i.at)));
-  const items = all.filter((i) => !(i.kind === "text" && !i.streaming && STALE.test(i.text) && i.at > pickedAt));
+  const feeds = useStore((s) => s.feeds);
+  // Hide a "pick one" line only when the copies it was about (the latest forks card before it) have been picked.
+  const forks = Object.values(feeds).flat().filter((i) => i.kind === "forks");
+  const stale = (t: FeedItem) => { if (t.kind !== "text" || t.streaming || !STALE.test(t.text)) return false; const f = forks.filter((x) => x.at < t.at).sort((a, b) => b.at - a.at)[0]; return !!f && f.kind === "forks" && !!f.picked; };
+  const items = all.filter((i) => !stale(i));
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastText = items.at(-1)?.kind === "text" ? (items.at(-1) as any).text.length : 0;
@@ -306,10 +310,11 @@ export function Feed({ bot }: { bot: string }) {
   );
 }
 
-const SUGGEST: Record<string, string[]> = {
-  "Chief of Staff": ["Plan and ship a bakery landing page with a public link.", "Every Monday, ask Scout to check unkernel.dev for news.", "Which of my bots should do what?"],
-  Builder: ["@Builder build a one-page site for Rosa's bakery and give me a link.", "Make a landing page for a small yoga studio.", "Show me what you can do on your computer."],
-  Scout: ["Please research unkernel: search, read, and open it in a real browser for a screenshot.", "Compare two static site hosts and show a table.", "Find three recent posts about WebAssembly in the browser."],
+// [text, scripted]: the dev emulator only answers the scripted ones, so only those are offered in emulator mode.
+const SUGGEST: Record<string, [string, boolean][]> = {
+  "Chief of Staff": [["Plan and ship a bakery landing page with a public link.", true], ["Ask Scout to check unkernel.dev for news every Monday.", false], ["Which of my bots should do what?", false]],
+  Builder: [["Build a one-page site for Rosa's bakery and give me a link.", false], ["Make a landing page for a small yoga studio.", false], ["Show me what you can do on your computer.", false]],
+  Scout: [["Please research unkernel: search, read, and open it in a real browser for a screenshot.", true], ["Compare two static site hosts and show a table.", false], ["Find three recent posts about WebAssembly in the browser.", false]],
 };
 const ABOUT: Record<string, string> = {
   "Chief of Staff": "Plans the work and hands it to Builder or Scout.",
@@ -317,12 +322,14 @@ const ABOUT: Record<string, string> = {
   Scout: "Researches the web and drives a real Chrome on its own computer.",
 };
 function Empty({ bot }: { bot: string }) {
+  const emu = useStore((s) => s.settings.mode === "emulator");
+  const chips = (SUGGEST[bot] ?? []).filter(([, scripted]) => scripted || !emu);
   return (
     <div className="empty">
       <Face name={bot} size={44} />
       <b>{bot}</b>
       <p>{ABOUT[bot]}</p>
-      <div className="chips">{(SUGGEST[bot] ?? []).map((t) => <button key={t} className="chip" onClick={() => submit(bot, t)}>{t}</button>)}</div>
+      <div className="chips">{chips.map(([t]) => <button key={t} className="chip" onClick={() => submit(bot, t)}>{t}</button>)}</div>
     </div>
   );
 }

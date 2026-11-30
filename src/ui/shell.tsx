@@ -122,7 +122,7 @@ function Header({ bot }: { bot: string }) {
       <b>{bot}</b>
       <span className="st"><Dot state={st.state} /><span>{st.line}</span></span>
       <span className="sp">
-        <span className="tn" title={`Computers ${usd(vm)} · model ${emu ? "emulated, $0.00" : usd(model)}`}>{usd(vm + model)} today{emu && <span className="hide-m"> · emulated model</span>}</span>
+        <span className="tn" title={`Computers ${usd(vm)} · model ${emu ? "emulated, $0.00" : usd(model)}`}>{usd(vm + model)}<span className="hide-m"> today</span>{emu && " · emulated"}</span>
         <Menu onAction={(v) => { if (v === "stop") interrupt(bot); if (v === "clear") { set((s) => ({ feeds: { ...s.feeds, [bot]: [] } })); resetConversations(); } }}>
           <MenuTrigger className="btn quiet sm" aria-label={`More for ${bot}`}>⋯</MenuTrigger>
           <MenuContent className="menu" align="end" sideOffset={4}>
