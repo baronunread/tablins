@@ -1,11 +1,11 @@
 // Runs the bots: one Pi Agent per bot, in this page. Turns the agent's events into the chat feed, status line and spend.
 import { Agent } from "@earendil-works/pi-agent-core";
 import { models, getModel, getApiKey, reconcileModel } from "./model";
-import { findModel, type ProviderId } from "./providers";
+import { findModel, freeModels, type ProviderId } from "./providers";
 import { BOT_DEFS, botNames, mentionOf } from "./bots";
 import { catalogPrompt, showUiSchema } from "./jr";
 import { computerTool, limits, text, fail, sleepVm } from "./computer";
-import { deleteCred, saveCred, type CredKind } from "./keys";
+import { deleteCred, loadCred, saveCred, type CredKind } from "./keys";
 import { gate, denyAll, Denied, onDecision, onAsk, hasOpenApproval } from "./perms";
 import { webTools } from "./webtools";
 import { botTools, addRoutine } from "./vm";
@@ -265,12 +265,25 @@ export function selectModel(provider: ProviderId | "emulator", id: string) {
   set((x) => ({ settings: { ...x.settings, model: { provider, id } } }));
   for (const a of agents.values()) a.state.model = getModel();
 }
+/** An OpenRouter account that never bought credit can only run free models, so a team on a paid OpenRouter model moves to the
+ *  first free pick. Asks OpenRouter about the key (GET /api/v1/key), straight from this tab. */
+export async function preferFreeIfNeeded() {
+  const m = get().settings.model;
+  const free = freeModels("openrouter");
+  if (m?.provider !== "openrouter" || !free.length || (findModel("openrouter", m.id) as any)?.cost?.input === 0) return;
+  const c = await loadCred("openrouter").catch(() => null);
+  if (!c) return;
+  const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: "Bearer " + c.secret } }).catch(() => null);
+  const j: any = r?.ok ? await r.json().catch(() => null) : null;
+  if (j?.data?.is_free_tier === true && get().settings.model?.provider === "openrouter") selectModel("openrouter", free[0]!.id);
+}
 // Save a credential for a provider. The first provider connected becomes the team model.
 export async function connectProvider(provider: ProviderId, kind: CredKind, secret: string) {
   await saveCred(provider, kind, secret);
   set((x) => ({ creds: { ...x.creds, [provider]: kind } }));
   reconcileModel();
   for (const a of agents.values()) a.state.model = getModel();
+  if (provider === "openrouter") void preferFreeIfNeeded();
 }
 // Disconnect one provider. If the team model uses it: stop whatever is running (bots, then their computers) first, keep every
 // chat on screen, and move to another connected provider's default model (or none).

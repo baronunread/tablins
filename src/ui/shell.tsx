@@ -151,8 +151,8 @@ function ModelChip() {
       <PopoverContent className="pop mpop" side="top" align="start" sideOffset={8} initialFocus="content">
         {emu && <div className="mgl">Dev emulator</div>}
         {groups.map((g) => (
-          <div key={g.provider.id} role="group" aria-label={g.provider.name}>
-            <div className="mgl">{g.provider.name}</div>
+          <div key={g.key} role="group" aria-label={g.label}>
+            <div className="mgl">{g.label}</div>
             {g.models.map((m) => {
               const on = model?.provider === g.provider.id && model.id === m.id;
               return <button key={m.id} className="mi" aria-pressed={on} onClick={() => { selectModel(g.provider.id, m.id); setOpen(false); }}><span>{shortName(m)}</span>{on && <Check />}</button>;

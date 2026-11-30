@@ -8,7 +8,7 @@ import { reconcileModel } from "./model";
 import { probe } from "./probe";
 import { adopt, startIdleWatcher, stopAllOnClose } from "./computer";
 import { BOT_DEFS } from "./bots";
-import { submit } from "./runtime";
+import { preferFreeIfNeeded, submit } from "./runtime";
 import { gate } from "./perms";
 
 const showErr = (m: any) => { const p = document.createElement("pre"); p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77"; p.textContent = "tablins error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900); (document.body as any).append(p); };
@@ -21,6 +21,7 @@ async function init() {
   await loadConfig();
   set({ creds: await listCreds().catch(() => ({})) });
   reconcileModel();
+  void preferFreeIfNeeded();
   // Owner dev mode is only offered by the local dev Worker; remember the choice on this device.
   try { if (get().config?.ownerDev && localStorage.getItem("tablins.owner") === "1") useOwnerDev(); } catch {}
   // Without a key a returning user still sees their chats; the composer asks for a key.

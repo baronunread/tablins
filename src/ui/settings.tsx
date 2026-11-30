@@ -55,8 +55,8 @@ function ModelPicker() {
             <SelectEmpty className="selempty">No model matches.</SelectEmpty>
             <SelectList>
               {groups.map((g) => (
-                <SelectGroup key={g.provider.id}>
-                  <SelectGroupLabel className="selgl">{g.provider.name}</SelectGroupLabel>
+                <SelectGroup key={g.key}>
+                  <SelectGroupLabel className="selgl">{g.label}</SelectGroupLabel>
                   {g.models.map((m) => (
                     <SelectItem key={m.id} value={`${g.provider.id}::${m.id}`} label={shortName(m)}><SelectItemText>{shortName(m)}</SelectItemText><SelectItemIndicator><Check /></SelectItemIndicator></SelectItem>
                   ))}

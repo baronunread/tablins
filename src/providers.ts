@@ -27,11 +27,13 @@ export type ProviderDef = {
   keyUrl: string; // where to create a key
   /** A short list worth picking from; the first is the default. Everything else is behind "All models". */
   picks: string[];
+  /** Free models worth offering, shown as their own group. They work on an account that has never bought credit. */
+  free?: string[];
 };
 
 export const PROVIDERS: ProviderDef[] = [
   { id: "openai", name: "OpenAI", blurb: "GPT models with an OpenAI API key.", auth: ["key"], keyPrefix: "sk-", keyUrl: "https://platform.openai.com/api-keys", picks: ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.4-mini"] },
-  { id: "openrouter", name: "OpenRouter", blurb: "One account for hundreds of models, including GPT, Gemini and Claude.", auth: ["openrouter", "key"], keyPrefix: "sk-or-", keyUrl: "https://openrouter.ai/keys", picks: ["~anthropic/claude-sonnet-latest", "~google/gemini-flash-latest", "~deepseek/deepseek-pro-latest", "~anthropic/claude-haiku-latest"] },
+  { id: "openrouter", name: "OpenRouter", blurb: "One account for hundreds of models, including GPT, Gemini and Claude.", auth: ["openrouter", "key"], keyPrefix: "sk-or-", keyUrl: "https://openrouter.ai/keys", picks: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "deepseek/deepseek-v4-pro", "anthropic/claude-haiku-5.5"], free: ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"] },
   { id: "anthropic", name: "Anthropic", blurb: "Claude models with an Anthropic API key.", auth: ["key"], keyPrefix: "sk-ant-", keyUrl: "https://console.anthropic.com/settings/keys", picks: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"] },
   { id: "xai", name: "xAI", blurb: "Grok models.", auth: ["key"], keyPrefix: "xai-", keyUrl: "https://console.x.ai", picks: ["grok-4.7", "grok-4.3"] },
   { id: "groq", name: "Groq", blurb: "Open models, very fast.", auth: ["key"], keyPrefix: "gsk_", keyUrl: "https://console.groq.com/keys", picks: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"] },
@@ -64,17 +66,25 @@ export const findModel = (provider: string, id: string) => forBrowser(models.get
 export function priceLabel(m: Model<Api>): string {
   const c: any = (m as any).cost;
   if (!c || (c.input == null && c.output == null)) return "";
+  if (!c.input && !c.output) return "Free";
   const f = (n: number) => (n >= 1 ? "$" + +n.toFixed(2) : "$" + +n.toFixed(3));
   return `${f(c.input)} in · ${f(c.output)} out per 1M tokens`;
 }
 
-/** Models to offer, grouped by connected provider: the curated picks, or every chat model when `all`. The selected one is always listed. */
-export function modelGroups(creds: Partial<Record<string, unknown>>, all: boolean, selected?: { provider: string; id: string } | null) {
-  return PROVIDERS.filter((p) => creds[p.id]).map((p) => {
+export const freeModels = (id: ProviderId) => (providerDef(id)?.free ?? []).map((f) => findModel(id, f)).filter(Boolean) as Model<Api>[];
+export type ModelGroup = { key: string; label: string; provider: ProviderDef; models: Model<Api>[] };
+/** Models to offer, grouped by connected provider (plus its free picks as their own group): the curated picks, or every chat
+ *  model when `all`. The selected one is always listed. */
+export function modelGroups(creds: Partial<Record<string, unknown>>, all: boolean, selected?: { provider: string; id: string } | null): ModelGroup[] {
+  return PROVIDERS.filter((p) => creds[p.id]).flatMap((p) => {
     let list = all ? chatModels(p.id) : pickModels(p.id);
-    if (selected?.provider === p.id && !list.some((m) => m.id === selected.id)) { const m = findModel(p.id, selected.id); if (m) list = [m, ...list]; }
-    return { provider: p, models: list };
+    const free = all ? [] : freeModels(p.id);
+    const listed = (id: string) => list.some((m) => m.id === id) || free.some((m) => m.id === id);
+    if (selected?.provider === p.id && !listed(selected.id)) { const m = findModel(p.id, selected.id); if (m) list = [m, ...list]; }
+    const out: ModelGroup[] = [{ key: p.id, label: p.name, provider: p, models: list }];
+    if (free.length) out.push({ key: p.id + ":free", label: p.name + " · Free", provider: p, models: free });
+    return out;
   });
 }
 /** "Claude Sonnet 5.5" from OpenRouter's "Anthropic: Claude Sonnet 5.5". */
-export const shortName = (m: { name?: string; id: string }) => (m.name ?? m.id).replace(/^[^:]{1,24}:\s*/, "");
+export const shortName = (m: { name?: string; id: string }) => (m.name ?? m.id).replace(/^[^:]{1,24}:\s*/, "").replace(/\s*\(free\)$/, "");
