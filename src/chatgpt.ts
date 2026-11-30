@@ -91,8 +91,13 @@ export const cancelPending = () => { pending = null; };
 /** Call with an attempt prepared ahead of the click: window.open must run synchronously inside the click. */
 export function openSignIn(a: Attempt) {
   pending = a;
-  window.open(authorizeUrl(a, deviceId()), "_blank", "noopener");
+  // A small window beside the app, so the page it ends on reads as part of this step. Phones open it as a tab.
+  const w = 480, h = 720;
+  const left = Math.max(0, window.screenX + window.outerWidth - w - 24), top = Math.max(0, window.screenY + 64);
+  window.open(authorizeUrl(a, deviceId()), "tablins-chatgpt", `popup,noopener,width=${w},height=${h},left=${left},top=${top}`);
 }
+/** True when the text looks like the address the sign-in ends on, so a paste can finish without a button. */
+export const looksLikeCallback = (s: string) => s.trim().startsWith(REDIRECT_URI + "?");
 /** Returns the credential; the caller saves it. */
 export async function finishPasted(input: string): Promise<ChatgptCred> {
   if (!pending) throw new Error("Start the sign-in first.");

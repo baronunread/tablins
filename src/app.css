@@ -389,6 +389,34 @@ a{color:inherit}
 .paste{display:grid;gap:10px;width:100%;padding:12px;border-radius:12px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
 .how{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;line-height:1.45}
 .how li{display:flex;gap:8px}.how b{color:var(--faint);font-weight:550;min-width:14px;font-variant-numeric:tabular-nums}
+/* ChatGPT sign-in: a preview of the page it lands on, and the steps to bring its address back */
+.cgnote{display:grid;grid-template-columns:200px 1fr;gap:12px;align-items:center;width:100%}
+.cgnote p{margin:0;font-size:12.5px;line-height:1.5;color:var(--mut);text-wrap:pretty}
+.lp{margin:0;border-radius:9px;overflow:hidden;background:var(--panel);box-shadow:0 0 0 1px var(--line),0 1px 2px rgb(0 0 0/.04);min-width:0}
+.lpbar{display:flex;align-items:center;gap:4px;padding:6px 7px;background:var(--sub)}
+.lpbar i{width:6px;height:6px;border-radius:50%;background:var(--sub2);flex:none}
+.lpurl{margin-left:5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;line-height:1;color:var(--fg);padding:4px 7px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring)}
+.lpbody{display:grid;gap:3px;padding:12px 12px 14px;justify-items:start}
+.lpface{font-size:15px;color:var(--faint);line-height:1}
+.lpmsg{font-size:11.5px;font-weight:550;color:var(--mut)}
+.paste.cg{gap:12px;padding:14px}
+.cgsteps{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.cgsteps li{display:flex;gap:10px;align-items:flex-start}
+.cgsteps li>div{display:grid;gap:1px;font-size:13px;line-height:1.45;min-width:0}
+.cgsteps b{font-weight:550}
+.cgsteps span:not(.cgn){color:var(--mut);font-size:12.5px;text-wrap:pretty}
+.cgn{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--mut);background:var(--sub);font-variant-numeric:tabular-nums;margin-top:0}
+.cgsteps .lp{max-width:300px;margin-top:8px}
+.cgact{display:flex;gap:6px;align-items:center;margin-left:30px}
+.paste.cg .fld{margin-left:30px;width:calc(100% - 30px)}
+.paste.cg>.err{margin-left:30px}
+@media (max-width:560px){
+  .cgnote{grid-template-columns:1fr}
+  .cgnote .lp{max-width:260px}
+  .cgact,.paste.cg .fld,.paste.cg>.err{margin-left:0}
+  .paste.cg .fld{width:100%}
+  .cgact .btn{height:40px}
+}
 .confirm{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;font-size:12.5px}
 .btn.danger{background:var(--bad);color:#fff;box-shadow:none}
 .btn.quiet.bad{color:var(--mut)}
