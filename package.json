@@ -17,7 +17,6 @@
     "@json-render/react": "^0.23.2",
     "@ui-sdk/core": "^0.1.0-beta.20",
     "@ui-sdk/react": "^0.1.0-beta.20",
-    "facehash": "^0.1.0",
     "geist": "^1.9.2",
     "react": "19",
     "react-dom": "19",
