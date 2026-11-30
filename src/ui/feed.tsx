@@ -85,6 +85,9 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const [now, setNow] = useState(Date.now());
   const t0 = useRef(Date.now() - item.at < 180000 ? item.at : Date.now());
   const doneAt = useRef<number | null>(null);
+  // Only a computer that is genuinely booting (it was "starting" when this card mounted) plays the boot stages. One that is
+  // already up (a reload, coming back to the chat) goes straight to its desktop, with no stages and no 6 s wait.
+  const boot = useRef(vm?.state === "starting" && Date.now() - item.at < 180000);
   const running = vm?.state === "running";
   const live = latest && open && visible && running;
   useEffect(() => {
@@ -96,13 +99,14 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
     return () => { dead = true; clearInterval(keep); setUrl(null); setLoaded(false); setReady(false); setOut(false); };
   }, [live, item.vmId, tries]);
   // The page of the desktop loads before its picture does; give the stream a moment before the cover fades.
-  useEffect(() => { if (!loaded) return; const t = setTimeout(() => { doneAt.current ??= Date.now(); setReady(true); }, 6000); return () => clearTimeout(t); }, [loaded]);
+  useEffect(() => { if (!loaded) return; const t = setTimeout(() => { doneAt.current ??= Date.now(); setReady(true); }, boot.current ? 6000 : 0); return () => clearTimeout(t); }, [loaded]);
   useEffect(() => { if (!ready) return; const t = setTimeout(() => setOut(true), 550); return () => clearTimeout(t); }, [ready]);
-  const booting = !!vm && vm.state !== "asleep" && vm.state !== "deleting" && latest && !err && visible && !ready;
+  const booting = !!vm && vm.state !== "asleep" && vm.state !== "deleting" && latest && !err && visible && !ready && boot.current;
   useEffect(() => { if (!booting) return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [booting]);
   if (!vm) return <div className="cc"><div className="cc-bar"><div className="m"><b>This computer no longer exists</b></div></div></div>;
   const deleted = vm.state === "deleting";
   const stage = vm.state === "starting" ? 0 : ready ? 2 : 1;
+  const replay = boot.current;
   const elapsed = fmtT((doneAt.current ?? now) - t0.current);
   const title = `${vm.bot}'s computer${vm.label !== "main" ? ` · ${vm.label}` : ""}`;
   const compact = deleted || !latest; // an old or deleted computer is just its header, the live one is further down
@@ -139,8 +143,8 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
         <div className={"boot" + (out && !cover ? " out" : "")}>
           <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
           <span className="dock"><i /><i /><i /><i /></span><span className="shimmer" />
-          {cover ?? stages}
-          {!cover && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
+          {cover ?? (replay ? stages : null)}
+          {!cover && replay && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
         </div>
       </div>}
     </div>
