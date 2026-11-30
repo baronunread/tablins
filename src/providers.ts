@@ -14,8 +14,9 @@ export const models = createModels();
 for (const p of [openaiProvider(), anthropicProvider(), openrouterProvider(), xaiProvider(), groqProvider(), mistralProvider(), deepseekProvider()]) models.setProvider(p);
 
 export type ProviderId = "openai" | "anthropic" | "openrouter" | "xai" | "groq" | "mistral" | "deepseek";
-/** How a provider can be connected. "chatgpt" and "openrouter" are browser sign-ins; "key" is a pasted API key. */
-export type AuthKind = "key" | "chatgpt" | "openrouter";
+/** How a provider can be connected. "openrouter" is a browser sign-in; "key" is a pasted API key.
+ *  No ChatGPT-plan sign-in: OpenAI only offers it to local apps (loopback redirect) and to approved partner websites. */
+export type AuthKind = "key" | "openrouter";
 
 export type ProviderDef = {
   id: ProviderId;
@@ -29,8 +30,8 @@ export type ProviderDef = {
 };
 
 export const PROVIDERS: ProviderDef[] = [
-  { id: "openai", name: "OpenAI", blurb: "Sign in with your ChatGPT plan, or use an API key.", auth: ["chatgpt", "key"], keyPrefix: "sk-", keyUrl: "https://platform.openai.com/api-keys", picks: ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.4-mini"] },
-  { id: "openrouter", name: "OpenRouter", blurb: "One account for hundreds of models, including Gemini and Claude.", auth: ["openrouter", "key"], keyPrefix: "sk-or-", keyUrl: "https://openrouter.ai/keys", picks: ["~anthropic/claude-sonnet-latest", "~google/gemini-flash-latest", "~deepseek/deepseek-pro-latest", "~anthropic/claude-haiku-latest"] },
+  { id: "openai", name: "OpenAI", blurb: "GPT models with an OpenAI API key.", auth: ["key"], keyPrefix: "sk-", keyUrl: "https://platform.openai.com/api-keys", picks: ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.4-mini"] },
+  { id: "openrouter", name: "OpenRouter", blurb: "One account for hundreds of models, including GPT, Gemini and Claude.", auth: ["openrouter", "key"], keyPrefix: "sk-or-", keyUrl: "https://openrouter.ai/keys", picks: ["~anthropic/claude-sonnet-latest", "~google/gemini-flash-latest", "~deepseek/deepseek-pro-latest", "~anthropic/claude-haiku-latest"] },
   { id: "anthropic", name: "Anthropic", blurb: "Claude models with an Anthropic API key.", auth: ["key"], keyPrefix: "sk-ant-", keyUrl: "https://console.anthropic.com/settings/keys", picks: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"] },
   { id: "xai", name: "xAI", blurb: "Grok models.", auth: ["key"], keyPrefix: "xai-", keyUrl: "https://console.x.ai", picks: ["grok-4.7", "grok-4.3"] },
   { id: "groq", name: "Groq", blurb: "Open models, very fast.", auth: ["key"], keyPrefix: "gsk_", keyUrl: "https://console.groq.com/keys", picks: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"] },
@@ -39,7 +40,7 @@ export const PROVIDERS: ProviderDef[] = [
 ];
 export const providerDef = (id: string) => PROVIDERS.find((p) => p.id === id);
 
-/** Chat models a provider offers (classifiers and image models are left out). ChatGPT sign-in reaches the same chat models. */
+/** Chat models a provider offers (classifiers and image models are left out). */
 export function chatModels(id: ProviderId): Model<Api>[] {
   return (models.getModels(id) as Model<Api>[]).filter((m: any) => !m.type || m.type === "chat");
 }

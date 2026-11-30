@@ -3,7 +3,6 @@
 import { get, set, isEmulator } from "./store";
 import { loadCred } from "./keys";
 import { PROVIDERS, defaultModel, findModel, models, type ProviderId } from "./providers";
-import { freshChatgptToken } from "./chatgptAuth";
 export { models };
 
 const emuBase = () => (findModel("anthropic", "claude-sonnet-4-6") ?? findModel("anthropic", defaultModel("anthropic")))!;
@@ -18,8 +17,7 @@ export async function getApiKey(): Promise<string | undefined> {
   if (m.provider === "emulator") return "dev-emulator-key";
   const c = await loadCred(m.provider).catch(() => null);
   if (!c) return undefined;
-  // pi-ai treats an OpenAI credential that does not start with "sk-" as a Sign in with ChatGPT access token.
-  return c.kind === "chatgpt" ? await freshChatgptToken() : c.secret;
+  return c.kind === "key" ? c.secret : undefined;
 }
 /** "Claude Sonnet 5.5", or the dev label. */
 export const modelName = () => (isEmulator(get()) ? "Dev emulator" : (getModel()?.name ?? "No model"));

@@ -1,6 +1,5 @@
 // Sign in with boat and with OpenRouter land here. COOP same-origin cuts window.opener, so the one-time code goes back to the app
 // over a BroadcastChannel (same origin only). The code is useless without the PKCE verifier, which never leaves the app's memory.
-// (ChatGPT does not use this page: OpenAI only accepts a loopback redirect, so that flow is pasted back by hand.)
 (function () {
   var q = new URLSearchParams(location.search);
   var state = q.get("state") || "", code = q.get("code") || "", client_id = q.get("client_id") || "";

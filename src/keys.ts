@@ -1,7 +1,8 @@
 // S5: credentials at rest = AES-GCM ciphertext in IndexedDB; the CryptoKey is non-extractable, also in IndexedDB.
-// One record per provider: { iv, ct, kind }. kind is "key" (an API key) or "chatgpt" (a JSON sign-in credential). A record from
-// before kinds existed has no kind and is an API key.
-export type CredKind = "key" | "chatgpt";
+// One record per provider: { iv, ct, kind }. kind is "key" (an API key); a record from before kinds existed has
+// no kind and is an API key. Any other kind (an old ChatGPT sign-in) is ignored.
+export type CredKind = "key";
+const isKey = (rec: any) => !rec?.kind || rec.kind === "key";
 const DB = "tablins-keys";
 const open = () => new Promise<IDBDatabase>((res, rej) => {
   const r = indexedDB.open(DB, 1);
@@ -28,8 +29,8 @@ export async function saveCred(provider: string, kind: CredKind, secret: string)
 export async function loadCred(provider: string): Promise<{ kind: CredKind; secret: string } | null> {
   const db = await open(); const k = await masterKey(db);
   const rec = await tx<any>(db, "keys", "readonly", (s) => s.get(provider));
-  if (!rec) return null;
-  return { kind: rec.kind === "chatgpt" ? "chatgpt" : "key", secret: new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: rec.iv }, k, rec.ct)) };
+  if (!rec || !isKey(rec)) return null;
+  return { kind: "key", secret: new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: rec.iv }, k, rec.ct)) };
 }
 export const saveKey = (provider: string, secret: string) => saveCred(provider, "key", secret);
 export async function loadKey(provider: string): Promise<string | null> { const c = await loadCred(provider); return c?.kind === "key" ? c.secret : null; }
@@ -38,7 +39,7 @@ export async function listCreds(): Promise<Record<string, CredKind>> {
   const db = await open();
   const keys = await tx<IDBValidKey[]>(db, "keys", "readonly", (s) => s.getAllKeys());
   const recs = await tx<any[]>(db, "keys", "readonly", (s) => s.getAll());
-  return Object.fromEntries(keys.map((k, i) => [String(k), recs[i]?.kind === "chatgpt" ? "chatgpt" : "key"]));
+  return Object.fromEntries(keys.flatMap((k, i) => (isKey(recs[i]) ? [[String(k), "key" as const]] : [])));
 }
 /** Removes one provider's credential only; the master key stays for the others. */
 export async function deleteCred(provider: string) {

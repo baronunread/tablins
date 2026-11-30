@@ -7,10 +7,10 @@ import { PROVIDERS, providerDef, type ProviderId } from "../providers";
 import { Face } from "./face";
 import { Arrow, Check } from "./icons";
 import { BoatSignIn } from "./controls";
-import { ProviderConnect, Beta } from "./connect";
+import { ProviderConnect } from "./connect";
 
 const TILES: { id: ProviderId; sub: string }[] = [
-  { id: "openai", sub: "Sign in with ChatGPT" },
+  { id: "openai", sub: "GPT, with an API key" },
   { id: "openrouter", sub: "Hundreds of models" },
   { id: "anthropic", sub: "Claude, with an API key" },
 ];
@@ -34,8 +34,8 @@ export function FirstRun() {
     const p = providerDef(id)!, ok = !!creds[id];
     return (
       <button key={id} className="tile" aria-pressed={pick === id} data-ok={ok} onClick={() => setPick(pick === id ? null : id)}>
-        <span className="tn1">{p.name}{id === "openai" && <Beta />}{ok && <i className="tick" aria-label="connected"><Check /></i>}</span>
-        <small>{ok ? (creds[id] === "chatgpt" ? "Connected · ChatGPT plan" : "Connected · API key") : sub}</small>
+        <span className="tn1">{p.name}{ok && <i className="tick" aria-label="connected"><Check /></i>}</span>
+        <small>{ok ? "Connected" : sub}</small>
       </button>
     );
   };

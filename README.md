@@ -1,10 +1,10 @@
 # tablins
 
-A team of AI bots that runs in your browser tab. You bring your own model (OpenAI with ChatGPT sign-in or a key, OpenRouter, Anthropic, xAI, Groq, Mistral, DeepSeek) and your own compute (a boat VM per bot that needs a computer). Apache-2.0. A demo, plus a waitlist for a cloud version.
+A team of AI bots that runs in your browser tab. You bring your own model (OpenAI, OpenRouter, Anthropic, xAI, Groq, Mistral, DeepSeek) and your own compute (a boat VM per bot that needs a computer). Apache-2.0. A demo, plus a waitlist for a cloud version.
 
 - Bots (Pi, `@earendil-works/pi-ai`) run in the page. Their files and shell are an unkernel Linux that boots on demand and is released when idle.
 - Model keys and sign-ins (one per provider) are encrypted in IndexedDB with a non-extractable WebCrypto key, under a strict CSP. Never sent to us.
-- ChatGPT sign-in is a paste flow: OpenAI only accepts a loopback redirect (http://127.0.0.1:1455), so the sign-in tab ends on a page that cannot load and its address is pasted back. Boat and OpenRouter use a popup and `/auth/callback`.
+- No Sign in with ChatGPT: OpenAI offers plan sign-in only to local apps (a 127.0.0.1 redirect a web page cannot catch) and to approved partner websites. OpenAI works with an API key. Boat and OpenRouter sign in with a popup and `/auth/callback`.
 - `window.tb.probe(provider)` sends one request with a bogus key to see whether the browser can reach a provider (a readable 401 means CORS is fine).
 - Computers are boat VMs, reached through a stateless Worker (boat's CORS allows only one origin). Sign in with boat is OAuth PKCE.
 - Permissions (allow / ask first / block) are enforced in the tool layer, with approval cards and a needs-you inbox.

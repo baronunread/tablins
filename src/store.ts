@@ -41,7 +41,7 @@ export type VmRec = { id: string; bot: string; label: string; state: "starting" 
 export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string; on?: string }; // on: the teammate this bot is waiting for (handoff)
 export type Spend = { day: string; usd: number; tokensIn: number; tokensOut: number };
 export type ModelChoice = { provider: ProviderId | "emulator"; id: string };
-export type Creds = Partial<Record<ProviderId, "key" | "chatgpt">>;
+export type Creds = Partial<Record<ProviderId, "key">>;
 export type Settings = { perms: Record<PermType, PermMode>; idleSleepSec: number; model: ModelChoice | null; notified: boolean };
 
 export type State = {
