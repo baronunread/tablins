@@ -1,10 +1,10 @@
-// tablins Worker: a stateless pass-through to boat, web search + page reading with daily caps, and the waitlist.
+// tablins Worker: the app's static files, a stateless allowlisted pass-through to boat, the boat and GitHub sign-in helpers,
+// and the waitlist. Nothing here spends the owner's money on a visitor's behalf: no model calls, no search, no page reading
+// (bots search and read in Chrome on the user's own boat computer).
 // The caller's bearer token is forwarded to boat and forgotten. Nothing here logs a token or a URL that carries one.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Env {
   DB: D1Database;
-  AI: any; // Workers AI binding: env.AI.websearch()
-  BROWSER: any; // Browser Run binding: env.BROWSER.quickAction()
   BOAT_API_BASE: string;
   BOAT_API_BASE_ALT?: string; // OAuth tokens may live on the /box path
   BOAT_AUTHORIZE_URL: string;
@@ -128,83 +128,12 @@ async function sha256(s: string) {
 }
 const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 
-// --- search + read, with per-visitor daily caps (D1 table caps) ---------------------------------
-const CAPS: Record<string, number> = { search: 50, read: 30 };
-const GLOBAL_CAPS: Record<string, number> = { search: 2000, read: 1000 };
+// --- visitors are counted by a salted hash of their address (waitlist attempts) ----------------------
 async function ipHashOf(request: Request, env: Env) {
-  // An IPv6 visitor gets a whole /64, so count per /64: rotating addresses inside it must not reset the cap.
+  // An IPv6 visitor gets a whole /64, so count per /64: rotating addresses inside it must not reset a limit.
   let ip = request.headers.get("cf-connecting-ip") || "unknown";
   if (ip.includes(":")) ip = ip.split(":").slice(0, 4).join(":") + "::/64";
   return (await sha256((env.IP_SALT || "tablins") + ip)).slice(0, 32);
-}
-// Counts the call BEFORE it runs (a failed upstream call can still cost us, so it still counts).
-async function capHit(env: Env, ip: string, kind: string): Promise<{ ok: boolean; used: number; cap: number }> {
-  const day = new Date().toISOString().slice(0, 10);
-  const cap = CAPS[kind]!;
-  await env.DB.prepare("DELETE FROM caps WHERE day < ?").bind(day).run();
-  await env.DB.prepare("INSERT INTO caps (ip, day, kind, n) VALUES (?, ?, ?, 1) ON CONFLICT(ip, day, kind) DO UPDATE SET n = n + 1").bind(ip, day, kind).run();
-  const r = await env.DB.prepare("SELECT n FROM caps WHERE ip = ? AND day = ? AND kind = ?").bind(ip, day, kind).first<{ n: number }>();
-  const used = r?.n || 0;
-  // A ceiling for everyone together, so many visitors (or a botnet) cannot run up the bill.
-  await env.DB.prepare("INSERT INTO caps (ip, day, kind, n) VALUES ('all', ?, ?, 1) ON CONFLICT(ip, day, kind) DO UPDATE SET n = n + 1").bind(day, kind).run();
-  const all = (await env.DB.prepare("SELECT n FROM caps WHERE ip = 'all' AND day = ? AND kind = ?").bind(day, kind).first<{ n: number }>())?.n || 0;
-  return { ok: used <= cap && all <= GLOBAL_CAPS[kind]!, used, cap };
-}
-const capped = (kind: string, c: { cap: number }, h: Record<string, string>) =>
-  json({ error: "daily_cap", message: `Daily limit reached: ${c.cap} ${kind === "search" ? "searches" : "page reads"} per visitor per day. Try again tomorrow.`, cap: c.cap }, 429, { ...h, "retry-after": "86400" });
-
-async function search(request: Request, env: Env, h: Record<string, string>) {
-  let b: any;
-  try { b = await request.json(); } catch { return json({ error: "bad_json" }, 400, h); }
-  const query = typeof b?.query === "string" ? b.query.trim().slice(0, 1024) : "";
-  if (!query) return json({ error: "bad_query" }, 400, h);
-  const limit = Math.min(Math.max(Number(b.count) | 0 || 5, 1), 10);
-  const cap = await capHit(env, await ipHashOf(request, env), "search");
-  if (!cap.ok) return capped("search", cap, h);
-  const t = performance.now();
-  let res: Response;
-  try { res = await env.AI.websearch({ gatewayId: "default", query, provider: "ceramic", limit }); } catch (e) { return json({ error: "search_failed", message: String((e as Error)?.message || e).slice(0, 300) }, 502, h); }
-  const text = await res.text();
-  let data: any; try { data = JSON.parse(text); } catch { data = null; }
-  if (!res.ok || !data) return json({ error: "search_failed", upstream: res.status, message: text.slice(0, 300) }, 502, h);
-  const results = (data.items || []).map((i: any) => ({ title: String(i.title || "").slice(0, 200), url: i.url, snippet: String(i.description || "").slice(0, 400) }));
-  return json({ results, ms: Math.round(performance.now() - t), used: cap.used, cap: cap.cap }, 200, h);
-}
-
-// Textual SSRF guard. It cannot resolve DNS, so a public name that points at a private address is
-// not caught here: Browser Run fetches from Cloudflare's network, not ours, which is the real defence.
-function blockedUrl(u: URL): boolean {
-  if (u.protocol !== "http:" && u.protocol !== "https:") return true;
-  if (u.username || u.password) return true;
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan")) return true;
-  if (host.includes(":")) return host === "::" || /^(::1$|f[cd]|fe[89ab]|::ffff:)/.test(host);
-  if (!host.includes(".")) return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (m) {
-    const a = Number(m[1]), b = Number(m[2]);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  return /^(0x[0-9a-f]+|\d+)$/i.test(host.split(".").pop() || "");
-}
-
-async function readPage(request: Request, env: Env, h: Record<string, string>) {
-  let b: any;
-  try { b = await request.json(); } catch { return json({ error: "bad_json" }, 400, h); }
-  let u: URL;
-  try { u = new URL(String(b?.url || "")); } catch { return json({ error: "bad_url" }, 400, h); }
-  if (blockedUrl(u)) return json({ error: "blocked_url", message: "That address is not allowed." }, 400, h);
-  const cap = await capHit(env, await ipHashOf(request, env), "read");
-  if (!cap.ok) return capped("read", cap, h);
-  const t = performance.now();
-  let res: Response;
-  try { res = await env.BROWSER.quickAction("markdown", { url: u.toString() }); } catch (e) { return json({ error: "read_failed", message: String((e as Error)?.message || e).slice(0, 300) }, 502, h); }
-  const text = await res.text();
-  const msUsed = res.headers.get("x-browser-ms-used");
-  let data: any; try { data = JSON.parse(text); } catch { data = null; }
-  if (!res.ok || !data?.success) return json({ error: "read_failed", upstream: res.status, message: text.slice(0, 300) }, 502, h);
-  const md = String(data.result || "");
-  return json({ url: u.toString(), markdown: md.slice(0, 20000), truncated: md.length > 20000, chars: md.length, browserMsUsed: msUsed ? Number(msUsed) : null, ms: Math.round(performance.now() - t), used: cap.used, cap: cap.cap }, 200, h);
 }
 
 async function waitlist(request: Request, env: Env, h: Record<string, string>) {
@@ -213,7 +142,7 @@ async function waitlist(request: Request, env: Env, h: Record<string, string>) {
   const email = String(b?.email || "").trim().toLowerCase();
   if (email.length > 254 || !EMAIL.test(email)) return json({ error: "bad_email", message: "That email does not look right." }, 400, h);
   const use = typeof b?.use === "string" ? b.use.trim().slice(0, 500) : null;
-  const ipHash = (await sha256((env.IP_SALT || "tablins") + (request.headers.get("cf-connecting-ip") || "unknown"))).slice(0, 32);
+  const ipHash = await ipHashOf(request, env);
   const now = Math.floor(Date.now() / 1000);
   // At most 5 attempts per IP per hour; the attempts table keeps only salted hashes.
   await env.DB.prepare("DELETE FROM attempts WHERE at < ?").bind(now - 3600).run();
@@ -294,8 +223,6 @@ export default {
     if (p === "/api/token") return post ? handleToken(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/github/token") return post ? handleGithubToken(request, env, h) : json({ error: "method" }, 405, h);
     if (p === "/api/waitlist") return post ? waitlist(request, env, h) : json({ error: "method" }, 405, h);
-    if (p === "/api/search") return post ? search(request, env, h) : json({ error: "method" }, 405, h);
-    if (p === "/api/read") return post ? readPage(request, env, h) : json({ error: "method" }, 405, h);
     const m = /^\/api\/boat\/([a-z]+)$/.exec(p);
     if (m) {
       if (!post) return json({ error: "method" }, 405, h);

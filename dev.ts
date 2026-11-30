@@ -1,5 +1,5 @@
 // Dev server: serves public/ with cross-origin isolation + strict CSP, runs the REAL Worker (worker/src/index.ts) with
-// bindings backed by the emulators (search, browser) and a sqlite D1 stand-in, and proxies /ai/* to emulate's AI service.
+// a sqlite D1 stand-in, and proxies /ai/* to emulate's AI service (the scripted dev model).
 // Boat calls are real (owner dev mode: BOAT_API_KEY from .dev.vars, never sent to the browser).
 import { Database } from "bun:sqlite";
 import worker from "./worker/src/index.ts";
@@ -8,8 +8,6 @@ import { ISO } from "./headers.ts";
 const PORT = Number(process.env.PORT ?? 8841);
 const BASE = Number(process.env.EMULATE_BASE ?? 4214);
 const EMULATE = `http://127.0.0.1:${BASE}`;
-const SEARCH = `http://127.0.0.1:${BASE + 1}`;
-const BROWSER = `http://127.0.0.1:${BASE + 2}`;
 
 const vars: Record<string, string> = {};
 for (const line of (await Bun.file(".dev.vars").text().catch(() => "")).split("\n")) { const m = /^([A-Z_]+)=(.*)$/.exec(line.trim()); if (m) vars[m[1]!] = m[2]!; }
@@ -26,13 +24,9 @@ const d1 = {
     }) };
   },
 };
-const ACCOUNT = "dev-account";
-const H = { authorization: "Bearer dev-token-not-a-secret", "content-type": "application/json" };
 const env = {
   ...vars,
   DB: d1,
-  AI: { websearch: (a: any) => fetch(`${SEARCH}/client/v4/accounts/${ACCOUNT}/ai/websearch/`, { method: "POST", headers: H, body: JSON.stringify({ query: a.query, provider: a.provider, limit: a.limit, options: { gateway: { id: a.gatewayId } } }) }) },
-  BROWSER: { quickAction: (name: string, body: unknown) => fetch(`${BROWSER}/client/v4/accounts/${ACCOUNT}/browser-run/${name}`, { method: "POST", headers: H, body: JSON.stringify(body) }) },
   BOAT_API_BASE: "https://boat.dev/api/v1",
   BOAT_API_BASE_ALT: "https://boat.dev/api/box/v1",
   BOAT_AUTHORIZE_URL: "https://boat.dev/api/box/oauth2/authorize",

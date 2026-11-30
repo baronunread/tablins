@@ -18,7 +18,5 @@
     "ALLOWED_ORIGINS": "https://tablins-site.baronunreadts.workers.dev"
   },
   "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  "ai": { "binding": "AI" },
-  "browser": { "binding": "BROWSER" },
   "d1_databases": [{ "binding": "DB", "database_name": "tablins-waitlist", "database_id": "4f59d06a-ad88-4729-8f3e-f5bbf8bde930" }]
 }

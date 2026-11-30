@@ -35,7 +35,7 @@ const wrap = (bot: string, perm: "files" | "shell", tool: any, bg: boolean) => (
 
 export function toolsFor(bot: string, bg = false): any[] {
   const lin = botTools(bot) as any;
-  const web = webTools() as any;
+  const web = webTools(bot) as any;
   const webWrapped = (t: any) => ({ ...t, async execute(id: string, a: any, s?: AbortSignal) {
     try { await gate(bot, "web", "wants to read the web", String(a?.query ?? a?.url ?? ""), { background: bg }); setStatus(bot, { state: "working", line: t.name === "web_search" ? "Searching the web…" : "Reading a page…" }); taint(bot); return await t.execute(id, a, s); } catch (e: any) { return fail(String(e?.message ?? e)); }
   } });

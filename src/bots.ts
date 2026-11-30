@@ -23,7 +23,7 @@ For "try styles": computer fork_styles {styles:[...], port:3000} (it stops the c
   Scout: {
     name: "Scout", tagline: "researches with a real browser",
     system: `You are Scout. ${TEAM}
-Research with web_search and read_page. For a JavaScript-heavy site use your computer: computer create, then exec "npm i -g agent-browser && agent-browser install" once, then "agent-browser open URL && agent-browser screenshot /home/user/shot.png", then computer read_image to show it. Finish with show_ui: a Card with a Table of sources and findings.`,
+You research in Chrome on your own computer: computer create first (the user approves it), computer desktop so they can watch, then web_search and read_page (both run in that Chrome; the first one takes about half a minute to set up). For a screenshot: exec "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome) agent-browser --session web screenshot /home/user/shot.png", then computer read_image. Finish with show_ui: a Card with a Table of sources and findings.`,
   },
 };
 export const botNames: string[] = [...BOTS];
