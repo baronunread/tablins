@@ -1,0 +1,147 @@
+// The app's state: one small external store (useSyncExternalStore), persisted to IndexedDB without secrets.
+import { useSyncExternalStore } from "react";
+import { kvGet, kvSet } from "./db";
+
+export type PermType = "files" | "shell" | "web" | "browser" | "bots" | "schedule" | "vm.create" | "vm.delete" | "vm.public";
+export type PermMode = "allow" | "ask" | "block";
+export const PERM_LABELS: Record<PermType, { label: string; hint: string }> = {
+  files: { label: "Edit files", hint: "Write notes and files in this tab's Linux" },
+  shell: { label: "Run commands", hint: "In this tab's Linux and on a bot's computer" },
+  web: { label: "Read the web", hint: "Search and read pages" },
+  browser: { label: "Drive the browser", hint: "A real Chrome on a bot's computer" },
+  bots: { label: "Message other bots", hint: "Hand work to a teammate" },
+  schedule: { label: "Schedule routines", hint: "Cron jobs that wake a bot" },
+  "vm.create": { label: "Start or copy a computer", hint: "Each small boat VM costs about $0.018/h" },
+  "vm.delete": { label: "Delete a computer", hint: "Its files are gone" },
+  "vm.public": { label: "Publish a public link", hint: "Anyone on the internet can open it" },
+};
+export const DEFAULT_PERMS: Record<PermType, PermMode> = {
+  files: "allow", shell: "allow", web: "allow", browser: "allow", bots: "allow", schedule: "ask", "vm.create": "ask", "vm.delete": "ask", "vm.public": "ask",
+};
+
+export type FeedItem = { id: string; at: number; bot: string } & (
+  | { kind: "user"; text: string }
+  | { kind: "text"; text: string; streaming?: boolean }
+  | { kind: "steps"; text: string }
+  | { kind: "approval"; perm: PermType; title: string; detail: string; status: "pending" | "allowed" | "denied"; always?: boolean }
+  | { kind: "computer"; vmId: string }
+  | { kind: "link"; vmId: string; url: string; title: string }
+  | { kind: "image"; dataUrl: string; caption: string }
+  | { kind: "forks"; styles: { name: string; vmId: string; url: string }[]; picked?: string; note?: string; rev?: number }
+  | { kind: "ui"; spec: any }
+  | { kind: "handoff"; from: string; to: string; task: string }
+  | { kind: "note"; text: string }
+);
+export type FeedInput = FeedItem extends infer T ? (T extends any ? Omit<T, "id" | "at" | "bot"> : never) : never;
+
+export type VmRec = { id: string; bot: string; label: string; state: "starting" | "running" | "asleep" | "deleting"; runningSince: number | null; accruedSec: number; lastUsed: number; day: string };
+export type Status = { state: "idle" | "thinking" | "working" | "needs" | "asleep" | "error"; line: string };
+export type Spend = { day: string; usd: number; tokensIn: number; tokensOut: number };
+export type Settings = { perms: Record<PermType, PermMode>; idleSleepSec: number; mode: "none" | "anthropic" | "emulator"; notified: boolean };
+
+export type State = {
+  ready: boolean;
+  feeds: Record<string, FeedItem[]>;
+  status: Record<string, Status>;
+  vms: VmRec[];
+  spend: Record<string, Spend>;
+  settings: Settings;
+  auth: { mode: "none" | "owner" | "boat"; token: string | null; since: number };
+  config: { issuer: string; clientId: string; authorizeUrl: string; scopes: string; ownerDev: boolean; devModel: boolean; label: string } | null;
+  hasKey: boolean;
+  selected: string;
+  onboarded: boolean;
+  linux: { state: "off" | "booting" | "on"; ms: number };
+};
+
+export const BOTS = ["Chief of Staff", "Builder", "Scout"] as const;
+export const BOAT_USD_PER_SEC = 0.018 / 3600;
+export const today = () => new Date().toISOString().slice(0, 10);
+
+const initial = (): State => ({
+  ready: false,
+  feeds: Object.fromEntries(BOTS.map((b) => [b, []])),
+  status: Object.fromEntries(BOTS.map((b) => [b, { state: "asleep", line: "Not started" } as Status])),
+  vms: [],
+  spend: Object.fromEntries(BOTS.map((b) => [b, { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 }])),
+  settings: { perms: { ...DEFAULT_PERMS }, idleSleepSec: 300, mode: "none", notified: false },
+  auth: { mode: "none", token: null, since: 0 },
+  config: null,
+  hasKey: false,
+  selected: "Chief of Staff",
+  onboarded: false,
+  linux: { state: "off", ms: 0 },
+});
+
+let state: State = initial();
+const subs = new Set<() => void>();
+export const get = () => state;
+export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
+  state = { ...state, ...(typeof p === "function" ? p(state) : p) };
+  subs.forEach((f) => f());
+  persistSoon();
+}
+export function useStore<T>(sel: (s: State) => T): T {
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => sel(state));
+}
+
+let n = 0;
+export const uid = () => Date.now().toString(36) + (n++).toString(36);
+export function pushFeed(bot: string, item: FeedInput): string {
+  const id = uid();
+  set((s) => ({ feeds: { ...s.feeds, [bot]: [...(s.feeds[bot] ?? []), { ...item, id, at: Date.now(), bot } as FeedItem] } }));
+  return id;
+}
+export function patchFeed(bot: string, id: string, p: Record<string, any>) {
+  set((s) => ({ feeds: { ...s.feeds, [bot]: (s.feeds[bot] ?? []).map((i) => (i.id === id ? ({ ...i, ...p } as FeedItem) : i)) } }));
+}
+export const setStatus = (bot: string, st: Status) => set((s) => ({ status: { ...s.status, [bot]: st } }));
+export function addSpend(bot: string, usd: number, tin: number, tout: number) {
+  set((s) => {
+    const cur = s.spend[bot]?.day === today() ? s.spend[bot]! : { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 };
+    return { spend: { ...s.spend, [bot]: { ...cur, usd: cur.usd + usd, tokensIn: cur.tokensIn + tin, tokensOut: cur.tokensOut + tout } } };
+  });
+}
+export function upsertVm(rec: Partial<VmRec> & { id: string }) {
+  set((s) => {
+    const ex = s.vms.find((v) => v.id === rec.id);
+    return { vms: ex ? s.vms.map((v) => (v.id === rec.id ? { ...v, ...rec } : v)) : [...s.vms, { bot: "", label: "main", state: "starting", runningSince: null, accruedSec: 0, lastUsed: Date.now(), day: today(), ...rec }] };
+  });
+}
+// Money for boat time: accrued seconds of running VMs today (a VM stops accruing while asleep).
+export const vmSeconds = (v: VmRec, now = Date.now()) => v.accruedSec + (v.runningSince ? (now - v.runningSince) / 1000 : 0);
+export const boatUsdToday = (s: State, now = Date.now()) => s.vms.filter((v) => v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
+export const botVmUsd = (s: State, bot: string, now = Date.now()) => s.vms.filter((v) => v.bot === bot && v.day === today()).reduce((a, v) => a + vmSeconds(v, now) * BOAT_USD_PER_SEC, 0);
+export const computersOn = (s: State) => s.vms.filter((v) => v.state === "running" || v.state === "starting").length;
+export const pendingApprovals = (s: State) => Object.values(s.feeds).flat().filter((i) => i.kind === "approval" && i.status === "pending") as Extract<FeedItem, { kind: "approval" }>[];
+export const pendingPicks = (s: State) => Object.values(s.feeds).flat().filter((i) => i.kind === "forks" && !i.picked && i.styles.length > 1) as Extract<FeedItem, { kind: "forks" }>[];
+
+// ---- persistence (no secrets: no tokens, no desktop URLs, no keys) ------------------------------------
+let timer: ReturnType<typeof setTimeout> | undefined;
+function persistSoon() {
+  if (!state.ready) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    const { feeds, vms, spend, settings, selected, onboarded } = state;
+    // A still-streaming item is saved as finished text.
+    const clean = Object.fromEntries(Object.entries(feeds).map(([b, l]) => [b, l.map((i) => (i.kind === "text" && i.streaming ? { ...i, streaming: false } : i)).slice(-300)]));
+    void kvSet("app", { feeds: clean, vms, spend, settings, selected, onboarded });
+  }, 400);
+}
+export async function load() {
+  const saved: any = await kvGet("app");
+  if (saved) {
+    const base = initial();
+    // Pending approvals from an earlier visit can never be answered: mark them denied.
+    const feeds = Object.fromEntries(Object.entries(saved.feeds ?? {}).map(([b, l]: any) => [b, l.map((i: FeedItem) => (i.kind === "approval" && i.status === "pending" ? { ...i, status: "denied" } : i))]));
+    state = { ...base, feeds: { ...base.feeds, ...feeds }, vms: saved.vms ?? [], spend: { ...base.spend, ...(saved.spend ?? {}) }, settings: { ...base.settings, ...(saved.settings ?? {}), perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) } }, selected: saved.selected ?? base.selected, onboarded: !!saved.onboarded };
+  }
+  state = { ...state, ready: true };
+  subs.forEach((f) => f());
+}
+export async function resetAll() {
+  const { kvClear } = await import("./db");
+  await kvClear();
+  state = { ...initial(), ready: true, config: state.config, auth: state.auth };
+  subs.forEach((f) => f());
+}

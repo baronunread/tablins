@@ -1,0 +1,11 @@
+node_modules
+public/*.js
+public/*.css
+public/*.wasm
+public/fonts
+public/guest
+.dev.vars
+.run
+*.log
+.wrangler
+shots

@@ -1,0 +1,12 @@
+import { cp, mkdir } from "node:fs/promises";
+await Bun.import { cp, mkdir } from "node:fs/promises";
+rm -f public/chunk-*.js public/app.js public/main.js`.quiet().nothrow();
+const res = await Bun.build({ entrypoints: ["src/main.tsx"], outdir: "public", naming: "[name].[ext]", target: "browser", minify: true, splitting: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' } });
+if (!res.success) { for (const l of res.logs) console.error(l); process.exit(1); }
+await Bun.$`mv public/main.js public/app.js`.quiet().nothrow();
+await mkdir("public/fonts", { recursive: true });
+await cp("node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2", "public/fonts/Geist-Variable.woff2");
+await cp("node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2", "public/fonts/GeistMono-Variable.woff2");
+await cp("node_modules/unkernel/dist/unkernel.wasm", "public/unkernel.wasm");
+await Bun.write("public/app.css", await Bun.file("src/app.css").text());
+for (const o of res.outputs) console.log(o.path.split("/").pop(), (o.size / 1024).toFixed(0) + " KiB");

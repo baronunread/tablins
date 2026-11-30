@@ -1,0 +1,37 @@
+{
+  "name": "tabots",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "bun build.ts",
+    "dev": "bun dev.ts",
+    "emulate": "bun scripts/emulate.ts",
+    "cleanup": "bun scripts/cleanup-vms.ts",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@json-render/core": "^0.23.2",
+    "@json-render/react": "^0.23.2",
+    "@ui-sdk/core": "^0.1.0-beta.20",
+    "@ui-sdk/react": "^0.1.0-beta.20",
+    "facehash": "^0.1.0",
+    "geist": "^1.9.2",
+    "react": "19",
+    "react-dom": "19",
+    "streamdown": "^2.8.1",
+    "swr": "^2.3.0",
+    "unkernel": "0.2.0-261128-df6d726",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.2.10",
+    "@types/react-dom": "^19",
+    "emulate": "0.15.0",
+    "typescript": "^5.9.0"
+  }
+}

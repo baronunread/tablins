@@ -1,0 +1,19 @@
+{
+  // Not deployed from this repo state. `wrangler deploy` serves public/ and the API on one origin.
+  "name": "tabots",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    "BOAT_API_BASE": "https://boat.dev/api/v1",
+    "BOAT_API_BASE_ALT": "https://boat.dev/api/box/v1",
+    "BOAT_AUTHORIZE_URL": "https://boat.dev/api/box/oauth2/authorize",
+    "BOAT_TOKEN_URL": "https://boat.dev/api/box/oauth2/token",
+    "BOAT_CLIENT_ID": "",
+    "LABEL": "tabots"
+  },
+  "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI" },
+  "browser": { "binding": "BROWSER" },
+  "d1_databases": [{ "binding": "DB", "database_name": "tabots-waitlist", "database_id": "PLACEHOLDER" }]
+}
