@@ -60,6 +60,8 @@ async function boatCall(env: Env, a: Auth, method: string, path: string, body?: 
     const text = await res.text();
     let data: any;
     try { data = JSON.parse(text); } catch { data = { error: "bad_response" }; }
+    // Failed boat calls are logged (status and boat's error fields only, never the token) so `wrangler tail` shows why.
+    if (res.status >= 400) console.log("boat", method, path.split("?")[0], base.endsWith("/box/v1") ? "box" : "v1", res.status, JSON.stringify({ error: data?.error, code: data?.code, message: data?.message }).slice(0, 300));
     return { status: res.status, data };
   };
   const first = await once(env.BOAT_API_BASE);

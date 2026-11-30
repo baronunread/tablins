@@ -294,6 +294,20 @@ async function onUiAction(bot: string, name: string, p: any) {
 // A "pick one" line the bot wrote before the user picked is stale afterwards.
 const STALE = /\bpick (the one|one|a style)\b/i;
 
+/** While the bot thinks: a row right under the last message, with the reasoning the model streams (if it streams any). */
+function Thinking({ bot }: { bot: string }) {
+  const st = useStore((s) => s.status[bot]);
+  if (st?.state !== "thinking") return null;
+  const t = st.thought?.trim().replace(/\s+/g, " ");
+  const tail = t && t.length > 220 ? "…" + t.slice(-220) : t;
+  return (
+    <div className="thk" aria-label={`${bot} is thinking`}>
+      <div className="thkh"><Face name={bot} size={16} /><span className="thkl">Thinking</span></div>
+      {tail && <div className="thkt">{tail}</div>}
+    </div>
+  );
+}
+
 export function Feed({ bot }: { bot: string }) {
   const all = useStore((s) => s.feeds[bot] ?? []);
   const feeds = useStore((s) => s.feeds);
@@ -304,12 +318,13 @@ export function Feed({ bot }: { bot: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastText = items.at(-1)?.kind === "text" ? (items.at(-1) as any).text.length : 0;
-  useLayoutEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items.length, lastText, bot]);
+  const thought = useStore((s) => (s.status[bot]?.state === "thinking" ? (s.status[bot]?.thought?.length ?? 0) + 1 : 0));
+  useLayoutEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items.length, lastText, thought, bot]);
   let shown = false; // the avatar goes on the first thing a bot says after a boundary (you, a note, a handoff)
   const latestComputer = [...items].reverse().find((i) => i.kind === "computer")?.id ?? null;
   return (
     <div className="feed" ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} role="log" aria-live="polite" aria-label={`Chat with ${bot}`}>
-      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i) => { if (i.kind === "user" || i.kind === "note" || i.kind === "handoff") shown = false; const first = !shown && (i.kind === "text" || i.kind === "link" || i.kind === "image" || i.kind === "forks" || i.kind === "ui"); if (first) shown = true; return <Item key={i.id} item={i} latestComputer={latestComputer} first={first} />; })}</div>}
+      {items.length === 0 ? <Empty bot={bot} /> : <div className="col">{items.map((i) => { if (i.kind === "user" || i.kind === "note" || i.kind === "handoff") shown = false; const first = !shown && (i.kind === "text" || i.kind === "link" || i.kind === "image" || i.kind === "forks" || i.kind === "ui"); if (first) shown = true; return <Item key={i.id} item={i} latestComputer={latestComputer} first={first} />; })}{!(items.at(-1) as any)?.streaming && <Thinking bot={bot} />}</div>}
     </div>
   );
 }

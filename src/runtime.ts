@@ -153,11 +153,16 @@ export async function send(bot: string, textIn: string, o: { from?: string; sign
   const unAsk = onAsk((b) => { if (b === bot) for (const st of byCall.values()) if (st.state === "run" && placed.has(st.id)) unplace(st); });
   const unDecide = onDecision((b) => { if (b === bot) { const h = held.splice(0); h.forEach(place); } });
   setStatus(bot, { state: "thinking", line: "Thinking…" });
+  // Reasoning streams into the status (throttled), so the chat can show it live under your message.
+  let think = "", thinkAt = 0;
+  const showThought = (force = false) => { const now = Date.now(); if (!force && now - thinkAt < 120) return; thinkAt = now; setStatus(bot, { state: "thinking", line: "Thinking…", thought: think.slice(-400) }); };
   const unsub = a.subscribe((e: any) => {
     switch (e.type) {
-      case "turn_start": setStatus(bot, { state: "thinking", line: "Thinking…" }); textId = null; buf = ""; break;
+      case "turn_start": setStatus(bot, { state: "thinking", line: "Thinking…" }); textId = null; buf = ""; think = ""; break;
       case "message_update": {
         const ev = e.assistantMessageEvent;
+        if (ev?.type === "thinking_delta") { think += ev.delta ?? ""; showThought(); }
+        if (ev?.type === "thinking_end") showThought(true);
         if (ev?.type === "text_delta") {
           buf += ev.delta;
           if (!textId) { stepsId = null; textId = pushFeed(bot, { kind: "text", text: buf, streaming: true }); }
