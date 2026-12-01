@@ -2,6 +2,7 @@
 // Only providers whose APIs allow browser requests (CORS) are here: checked from the deployed origin on 2026-11-30.
 // Google Gemini, Fireworks, Moonshot and Z.ai block browsers; reach them through OpenRouter.
 import { createModels, type Model, type Api } from "@earendil-works/pi-ai";
+import type { CredKind } from "./keys";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { groqProvider } from "@earendil-works/pi-ai/providers/groq";
@@ -122,13 +123,15 @@ export const providerDef = (id: string) => PROVIDERS.find((p) => p.id === id);
 
 /** Chat models a provider offers (classifiers and image models are left out). */
 export function chatModels(id: ProviderId): Model<Api>[] {
-  return (models.getModels(id) as Model<Api>[]).filter((m: any) => !m.type || m.type === "chat");
+  // SAFETY: getModels is typed per literal provider id; at runtime every entry is a Model<Api>.
+  const all = models.getModels(id) as Model<Api>[];
+  return all.filter((m: any) => !m.type || m.type === "chat");
 }
 export function pickModels(id: ProviderId): Model<Api>[] {
   const all = chatModels(id);
   const picked = providerDef(id)!
     .picks.map((p) => all.find((m) => m.id === p))
-    .filter(Boolean) as Model<Api>[];
+    .filter((m): m is Model<Api> => !!m);
   return picked.length ? picked : all.slice(0, 4);
 }
 export const defaultModel = (id: ProviderId) =>
@@ -139,19 +142,22 @@ export const defaultModel = (id: ProviderId) =>
 const OPENROUTER_V1 = "https://openrouter.ai/api/v1";
 function forBrowser(m: Model<Api> | undefined): Model<Api> | undefined {
   if (!m || m.provider !== "openrouter" || m.api !== "anthropic-messages") return m;
-  return {
+  const asOpenAi: Model<"openai-completions"> = {
     ...m,
     api: "openai-completions",
     baseUrl: OPENROUTER_V1,
     compat: { thinkingFormat: "openrouter", supportsStrictMode: true },
-  } as unknown as Model<Api>;
+  };
+  return asOpenAi;
 }
-export const findModel = (provider: string, id: string) =>
-  forBrowser(models.getModel(provider, id) as Model<Api> | undefined);
+export function findModel(provider: string, id: string) {
+  // SAFETY: getModel is typed per literal provider and id; at runtime it returns a Model<Api> or undefined.
+  return forBrowser(models.getModel(provider, id) as Model<Api> | undefined);
+}
 
 /** "$2 / $10 per 1M tokens", or "" when unknown. */
 export function priceLabel(m: Model<Api>): string {
-  const c: any = (m as any).cost;
+  const c = m.cost;
   if (!c || (c.input == null && c.output == null)) return "";
   if (!c.input && !c.output) return "Free";
   const f = (n: number) => (n >= 1 ? "$" + +n.toFixed(2) : "$" + +n.toFixed(3));
@@ -159,7 +165,7 @@ export function priceLabel(m: Model<Api>): string {
 }
 
 export const freeModels = (id: ProviderId) =>
-  (providerDef(id)?.free ?? []).map((f) => findModel(id, f)).filter(Boolean) as Model<Api>[];
+  (providerDef(id)?.free ?? []).map((f) => findModel(id, f)).filter((m): m is Model<Api> => !!m);
 export type ModelGroup = {
   key: string;
   label: string;
@@ -169,7 +175,7 @@ export type ModelGroup = {
 /** Models to offer, grouped by connected provider (plus its free picks as their own group): the curated picks, or every chat
  *  model when `all`. The selected one is always listed. */
 export function modelGroups(
-  creds: Partial<Record<string, unknown>>,
+  creds: Partial<Record<string, CredKind>>,
   all: boolean,
   selected?: { provider: string; id: string } | null,
 ): ModelGroup[] {

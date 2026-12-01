@@ -1,8 +1,6 @@
 // A bot's computer: a boat VM, driven through our Worker's allowlisted pass-through.
-// Rules of this file:
-//  - the model never supplies an id or a URL: "main" or a style name resolves to a VM here;
-//  - desktop URLs and tokens live in memory only (never in history, never in tool text the model sees);
-//  - every create / fork / delete / public link goes through gate() first.
+// The model never supplies an id or a URL: "main" or a style name resolves to a VM here.
+// Desktop URLs and tokens live in memory only. Every create, fork, delete and public link goes through gate() first.
 import { boatApi, boatError, sleep, type R } from "./boatapi";
 import { gate, isTainted, untaint, waitForHandover } from "./perms";
 import { ensureBoat } from "./auth";
@@ -69,7 +67,7 @@ async function waitState(
   }
   throw new Error("timeout waiting for " + want.join("/"));
 }
-const idOf = (r: R) => (r.data?.sandbox?.id ?? r.data?.id) as string | undefined;
+const idOf = (r: R): string | undefined => r.data?.sandbox?.id ?? r.data?.id;
 
 export async function limits() {
   const r = await boatApi("limits");
@@ -137,7 +135,7 @@ export async function freshDesktop(id: string, theme: "light" | "dark"): Promise
   const r = await boatApi("desktop", { id, theme });
   if (r.status !== 200 || !r.data?.desktopUrl) return null;
   desktops.set(id, { url: r.data.desktopUrl, at: Date.now() });
-  return r.data.desktopUrl as string;
+  return r.data.desktopUrl;
 }
 
 // ---- idle sleep and tab close -------------------------------------------------------------------------------------
@@ -209,7 +207,7 @@ URL=file:///home/user/.tablins/welcome.html
 [ -n "$PORT" ] && curl -fs -o /dev/null --max-time 2 "http://localhost:$PORT/" && URL="http://localhost:$PORT/"
 [ -n "$2" ] && URL="$2" # a page the user must sign in to (handover)
 # Chrome already open on this desktop: reuse its window (raise it, navigate the current tab) instead of opening another one.
-if wmctrl -l 2>/dev/null | grep -qi 'google-chrome\|chrome'; then
+if wmctrl -l 2>/dev/null | grep -qi 'google-chrome|chrome'; then
   wmctrl -x -a google-chrome 2>/dev/null || wmctrl -a Chrome
   if [ "$(cat ~/.tablins/last-url 2>/dev/null)" != "$URL" ]; then
     if command -v xdotool >/dev/null 2>&1; then xdotool key --clearmodifiers ctrl+l; sleep 0.2; xdotool type --delay 5 "$URL"; xdotool key Return
@@ -582,13 +580,8 @@ async function handover(bot: string, a: any, signal: AbortSignal | undefined, ba
   const last = [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "computer");
   if (!last || (last.kind === "computer" && last.vmId !== v.id))
     pushFeed(bot, { kind: "computer", vmId: v.id });
-  const id = pushFeed(bot, {
-    kind: "handover",
-    vmId: v.id,
-    reason,
-    ...(url ? { url } : {}),
-    status: "waiting",
-  });
+  const handover = { kind: "handover" as const, vmId: v.id, reason, status: "waiting" as const };
+  const id = pushFeed(bot, url ? { ...handover, url } : handover);
   try {
     await waitForHandover(bot, id, reason);
   } catch (e: any) {
@@ -686,7 +679,7 @@ function need2(bot: string) {
 }
 const bumpForks = (bot: string) => {
   const last = [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "forks");
-  if (last && last.kind === "forks") patchFeed(bot, last.id, { rev: ((last as any).rev ?? 0) + 1 });
+  if (last && last.kind === "forks") patchFeed(bot, last.id, { rev: (last.rev ?? 0) + 1 });
 };
 
 // The user's pick: keep that copy as the bot's computer, delete the rest (a click is the approval).

@@ -74,7 +74,9 @@ const wrap = (bot: string, perm: "files" | "shell", tool: any, bg: boolean) => (
 });
 
 export function toolsFor(bot: string, bg = false): any[] {
+  // SAFETY: the tool lists are handed to Agent as-is; their typed shapes differ from Agent's AgentTool<any> only in generics.
   const lin = botTools(bot) as any;
+  // SAFETY: as above.
   const web = webTools(bot) as any;
   const webWrapped = (t: any) => ({
     ...t,
@@ -346,8 +348,10 @@ export function promptFor(bot: string): string {
 }
 // The system prompt lives in the saved transcript as its first message: swap its text, keep the tool list it carries.
 function setPrompt(a: Agent, prompt: string) {
+  // SAFETY: the saved transcript holds messages of several roles; only role and content are read here.
   const m = a.state.messages as any[],
     head = m[0];
+  // SAFETY: the rebuilt transcript keeps every message the saved one had, with the system message replaced.
   a.state.messages = (
     head?.role === "system"
       ? [{ ...head, content: prompt, sections: undefined }, ...m.slice(1)]
@@ -359,6 +363,7 @@ function setPrompt(a: Agent, prompt: string) {
 async function agentFor(bot: string): Promise<Agent> {
   let a = agents.get(bot);
   if (a) return a;
+  // SAFETY: the options object carries fields (such as toolExecution) that Agent accepts but its option type omits.
   a = new Agent({
     initialState: { systemPrompt: promptFor(bot), model: getModel(), tools: toolsFor(bot) },
     streamFn: models.streamSimple.bind(models),
@@ -366,7 +371,10 @@ async function agentFor(bot: string): Promise<Agent> {
     toolExecution: "sequential",
   } as any);
   const saved = await kvGet<any[]>("agent:" + bot);
-  if (saved?.length) a.state.messages = saved as any;
+  if (saved?.length) {
+    // SAFETY: saved is what this app wrote under this key, so it is a message list.
+    a.state.messages = saved as any;
+  }
   agents.set(bot, a);
   return a;
 }
@@ -392,6 +400,7 @@ export async function send(
   if (busy.has(bot)) {
     // A message to a busy bot is queued as a follow-up; the running turn picks it up.
     const a = await agentFor(bot);
+    // SAFETY: a user message needs only role, content and timestamp; Agent's message type also lists optional fields.
     a.followUp({ role: "user", content: textIn, timestamp: Date.now() } as any);
     if (!o.from) pushFeed(bot, { kind: "user", text: textIn });
     return "";
@@ -653,9 +662,9 @@ export async function send(
 // After you sign in with boat, every bot that asked for it carries on by itself.
 // Read from the saved chat, so it also works after a reload: a bot whose latest sign-in card is still open is waiting.
 const openSignin = (bot: string) =>
-  [...(get().feeds[bot] ?? [])].reverse().find((i) => i.kind === "signin" && !i.done) as
-    | Extract<FeedItem, { kind: "signin" }>
-    | undefined;
+  [...(get().feeds[bot] ?? [])]
+    .reverse()
+    .find((i): i is Extract<FeedItem, { kind: "signin" }> => i.kind === "signin" && !i.done);
 /** Mark the bot's open sign-in card as handled and tell the bot to carry on. Also the card's Continue button. */
 export function continueAfterSignin(bot: string) {
   const card = openSignin(bot);
@@ -663,7 +672,7 @@ export function continueAfterSignin(bot: string) {
   if (!busy.has(bot))
     void send(bot, "I signed in with boat. Carry on where you left off.", { from: "you" });
 }
-if (typeof addEventListener === "function")
+if ("addEventListener" in globalThis)
   addEventListener("tablins:boat-signed-in", () => {
     for (const bot of allBots()) if (openSignin(bot)) continueAfterSignin(bot);
   });
@@ -686,24 +695,25 @@ export function cmdLabel(cmd: string, target?: string): string {
   const w = c.replace(/\s+/g, " ");
   return `ran ${w.length > 36 ? w.slice(0, 36) + "…" : w}${on}`;
 }
+const COMPUTER_STEPS = new Map(
+  Object.entries({
+    create: "started a computer",
+    desktop: "opened its desktop",
+    host: "published a link",
+    read_image: "pulled a screenshot",
+    limits: "checked limits",
+    stop: "put it to sleep",
+    resume: "woke it up",
+    delete: "deleted a computer",
+    fork_styles: "copied the computer",
+  }),
+);
 function stepLabel(tool: string, a: any): string {
   switch (tool) {
     case "computer":
       return a?.action === "exec"
         ? cmdLabel(String(a?.command ?? ""), a?.target)
-        : ((
-            {
-              create: "started a computer",
-              desktop: "opened its desktop",
-              host: "published a link",
-              read_image: "pulled a screenshot",
-              limits: "checked limits",
-              stop: "put it to sleep",
-              resume: "woke it up",
-              delete: "deleted a computer",
-              fork_styles: "copied the computer",
-            } as any
-          )[a?.action] ?? "used the computer");
+        : (COMPUTER_STEPS.get(a?.action) ?? "used the computer");
     case "write_file":
       return `wrote ${String(a?.path ?? "a file")}`;
     case "read_file":
@@ -809,7 +819,7 @@ export async function preferFreeIfNeeded() {
   if (
     m?.provider !== "openrouter" ||
     !free.length ||
-    (findModel("openrouter", m.id) as any)?.cost?.input === 0
+    findModel("openrouter", m.id)?.cost?.input === 0
   )
     return;
   const c = await loadCred("openrouter").catch(() => null);
