@@ -207,7 +207,7 @@ URL=file:///home/user/.tablins/welcome.html
 [ -n "$PORT" ] && curl -fs -o /dev/null --max-time 2 "http://localhost:$PORT/" && URL="http://localhost:$PORT/"
 [ -n "$2" ] && URL="$2" # a page the user must sign in to (handover)
 # Chrome already open on this desktop: reuse its window (raise it, navigate the current tab) instead of opening another one.
-if wmctrl -l 2>/dev/null | grep -qi 'google-chrome|chrome'; then
+if wmctrl -l 2>/dev/null | grep -qi 'chrome'; then
   wmctrl -x -a google-chrome 2>/dev/null || wmctrl -a Chrome
   if [ "$(cat ~/.tablins/last-url 2>/dev/null)" != "$URL" ]; then
     if command -v xdotool >/dev/null 2>&1; then xdotool key --clearmodifiers ctrl+l; sleep 0.2; xdotool type --delay 5 "$URL"; xdotool key Return
