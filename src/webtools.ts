@@ -1,9 +1,11 @@
 // Web search and page reading, done by the bot's own computer: a real Chrome on its boat VM, driven by agent-browser, shown on
 // the VM's desktop so the user can watch. Nothing goes through our server, and nothing costs tablins money: the user's boat
 // account pays for the computer time. Search uses DuckDuckGo's normal results page (Bing's as a fallback) like a person would.
+import { z } from "zod";
 import { boatApi, boatError } from "./boatapi";
 import { vmOf, wake } from "./computer";
 
+const SearchHit = z.object({ t: z.string(), u: z.string(), s: z.string() });
 const text = (t: string, details: any = {}) => ({
   content: [{ type: "text" as const, text: t }],
   details,
@@ -68,7 +70,8 @@ export function lastJson(out: string): any {
   for (const line of out.trim().split("\n").reverse()) {
     try {
       let v = JSON.parse(line.trim());
-      if (typeof v === "string") v = JSON.parse(v);
+      const inner = z.string().safeParse(v);
+      if (inner.success) v = JSON.parse(inner.data);
       return v;
     } catch {}
   }
@@ -120,8 +123,11 @@ export const webTools = (bot: string) => ({
       const n = Math.min(Math.max(Number(a.count) || 5, 1), 10);
       const r = await onComputer(bot, webScripts.search(query), signal);
       if (!r.ok) return fail(r.msg);
-      const res = (lastJson(r.out) ?? []) as { t: string; u: string; s: string }[];
-      if (!Array.isArray(res) || !res.length)
+      const res = z
+        .array(SearchHit)
+        .catch([])
+        .parse(lastJson(r.out) ?? []);
+      if (!res.length)
         return fail(
           "No results came back (the search page may have shown a captcha). Try other words, or read a page you know.",
         );

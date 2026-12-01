@@ -36,7 +36,7 @@
     var ch = new BroadcastChannel("tablins-oauth");
     ch.postMessage(msg);
     ch.close();
-  } catch (e) {}
+  } catch {}
   h.textContent = msg.error ? "Sign-in failed" : "You're in.";
   p.textContent = msg.error
     ? msg.error_description || msg.error
@@ -45,6 +45,6 @@
     setTimeout(function () {
       try {
         window.close();
-      } catch (e) {}
+      } catch {}
     }, 400);
 })();

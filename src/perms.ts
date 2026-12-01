@@ -95,8 +95,8 @@ export function decide(
 }
 // Stop/interrupt: every open question of that bot is cancelled (not refused).
 export function denyAll(bot: string) {
-  for (const w of [...waiters.values()]) if (w.bot === bot) decide(bot, w.itemId, "cancel");
-  for (const w of [...handovers.values()]) if (w.bot === bot) endHandover(bot, w.itemId, "cancel");
+  for (const w of waiters.values()) if (w.bot === bot) decide(bot, w.itemId, "cancel");
+  for (const w of handovers.values()) if (w.bot === bot) endHandover(bot, w.itemId, "cancel");
 }
 
 // ---- handover: the bot gave you its desktop and waits until you press "I'm done" (or Cancel, or you stop the bot) ----------------
@@ -139,13 +139,13 @@ export function syncTitle(n: number) {
 export function notify(bot: string, title: string) {
   try {
     if (document.visibilityState === "visible" && document.hasFocus()) return;
-    if (typeof Notification !== "undefined" && Notification.permission === "granted")
+    if ("Notification" in globalThis && Notification.permission === "granted")
       new Notification(`${bot} needs you`, { body: title, tag: "tablins-needs" });
   } catch {}
 }
 export async function askNotifications() {
   try {
-    if (typeof Notification !== "undefined" && Notification.permission === "default")
+    if ("Notification" in globalThis && Notification.permission === "default")
       await Notification.requestPermission();
   } catch {}
 }

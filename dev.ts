@@ -56,7 +56,10 @@ const s = Bun.serve({
   idleTimeout: 120,
   async fetch(req) {
     const u = new URL(req.url);
-    if (u.pathname.startsWith("/api/")) return (worker as any).fetch(req, env);
+    if (u.pathname.startsWith("/api/")) {
+      // SAFETY: the Worker's default export is a fetch handler; its Env is the dev bindings object built above.
+      return (worker as any).fetch(req, env);
+    }
     if (u.pathname.startsWith("/ai/")) {
       const h = new Headers(req.headers);
       for (const k of [
@@ -68,6 +71,7 @@ const s = Bun.serve({
         "sec-fetch-dest",
       ])
         h.delete(k);
+      // SAFETY: bun's RequestInit lacks duplex, which a streamed request body needs.
       const r = await fetch(EMULATE + u.pathname.slice(3) + u.search, {
         method: req.method,
         headers: h,

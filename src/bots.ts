@@ -8,7 +8,10 @@ Rules: be brief; plain words; no emoji. Ask the user only when you truly cannot 
 export const HANDOVER = `When a site needs a login, captcha or payment, use computer handover {reason, url} (a short reason and the page's URL): the user does it on your desktop and tells you when done. Never ask the user for passwords in chat.`;
 export const MEMORY_HINT = `You remember across chats with remember {fact} (just yours) or remember {fact, shared:true} (the whole team); forget {text} removes. Save only lasting facts the user told you or you confirmed (preferences, names, decisions), one short line each; never secrets.`;
 
-export const BOT_DEFS: Record<string, BotDef> = {
+interface BotDefs {
+  [name: string]: BotDef;
+}
+export const BOT_DEFS: BotDefs = {
   "Chief of Staff": {
     name: "Chief of Staff",
     tagline: "plans, hands out work",
@@ -64,8 +67,9 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function mention(text: string, names: string[]): { bot: string; raw: string } | null {
   const pool: [string, string][] = [
     ...names.map((n): [string, string] => [n, n]),
-    ["chief", "Chief of Staff"] as [string, string],
-  ].sort((a, b) => b[0].length - a[0].length);
+    ["chief", "Chief of Staff"],
+  ];
+  pool.sort((a, b) => b[0].length - a[0].length);
   for (const [key, bot] of pool) {
     if (!names.includes(bot)) continue;
     const m = new RegExp(`(?:^|\\s)@${esc(key)}(?![\\p{L}\\p{N}_])`, "iu").exec(text);

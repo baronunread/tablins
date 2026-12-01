@@ -1,11 +1,19 @@
-// Rules for emulate's AI service: the scripted MVP scenario. No hand-written mock model: this is emulate's real Anthropic
-// Messages emulation, driven by rules (first match answers; `times` is a budget; the page calls POST /_ai/reset once, at
-// the start of a scenario). Rules cannot read earlier tool results, so the model never names an id or a URL: the
-// `computer` tool resolves "main" / a style name itself.
-type Rule = Record<string, unknown>;
+// Rules for emulate's AI service: the scripted MVP scenario (first match answers; `times` is a budget).
+// Rules cannot read earlier tool results, so the model never names an id or a URL: the `computer` tool resolves
+// "main" or a style name itself. The page calls POST /_ai/reset once at the start of a scenario.
+import { z } from "zod";
+
+type Json = z.infer<ReturnType<typeof z.json>>;
+type Rule = {
+  id: string;
+  match: { textContains: string; hasToolResult: boolean };
+  reply: Json[];
+  times?: number;
+  timing?: Json;
+};
 export const rules: Rule[] = [];
 const add = (r: Rule) => rules.push(r);
-const call = (name: string, args: unknown) => ({ type: "tool_call", name, arguments: args });
+const call = (name: string, args: Json) => ({ type: "tool_call", name, arguments: args });
 const say = (t: string) => ({ type: "text", text: t });
 
 // ---- 1. Chief of Staff plans, Builder ships ----------------------------------------------------------------------------
@@ -41,15 +49,13 @@ const B = (
   id: string,
   h: boolean,
   times: number | undefined,
-  reply: unknown[],
+  reply: Json[],
   marker = "BUILD-SITE",
-) =>
-  add({
-    id,
-    match: { textContains: marker, hasToolResult: h },
-    ...(times ? { times } : {}),
-    reply,
-  });
+) => {
+  const rule: Rule = { id, match: { textContains: marker, hasToolResult: h }, reply };
+  if (times) rule.times = times;
+  return add(rule);
+};
 B("b-1", false, 1, [say("Starting a computer. "), call("computer", { action: "create" })]);
 B("b-2", true, 1, [call("computer", { action: "desktop" })]);
 B("b-3", true, 1, [
@@ -104,7 +110,7 @@ add({
   match: { textContains: M2, hasToolResult: true },
   reply: [say("Two copies are up. Pick the one you like and I will delete the other.")],
 });
-const S = (id: string, h: boolean, times: number | undefined, reply: unknown[]) =>
+const S = (id: string, h: boolean, times: number | undefined, reply: Json[]) =>
   B(id, h, times, reply, "STYLES:");
 S("st-1", false, 1, [
   say("Copying my computer. "),
@@ -161,20 +167,12 @@ const uiFindings = {
     },
   },
 };
-const SC = (
-  id: string,
-  h: boolean,
-  times: number | undefined,
-  reply: unknown[],
-  timing?: unknown,
-) =>
-  add({
-    id,
-    match: { textContains: M3, hasToolResult: h },
-    ...(times ? { times } : {}),
-    ...(timing ? { timing } : {}),
-    reply,
-  });
+const SC = (id: string, h: boolean, times: number | undefined, reply: Json[], timing?: Json) => {
+  const rule: Rule = { id, match: { textContains: M3, hasToolResult: h }, reply };
+  if (times) rule.times = times;
+  if (timing) rule.timing = timing;
+  return add(rule);
+};
 SC("sc-1", false, 1, [
   say("Searching first. "),
   call("web_search", { query: "unkernel linux webassembly browser", count: 3 }),

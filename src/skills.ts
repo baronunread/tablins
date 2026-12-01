@@ -1,7 +1,10 @@
 // Agent Skills (a folder with a SKILL.md that starts with `name:` and `description:` in YAML frontmatter), installed from GitHub.
 // Nothing is executed: an address (even an `npx skills add ...` line) is only parsed; we read SKILL.md over HTTPS and keep its text.
 // The parts that need no network are pure, so they are tested.
+import { z } from "zod";
 import type { Skill } from "./store";
+
+const RepoInfo = z.object({ default_branch: z.string().optional() });
 
 export const MAX_SKILLS = 20;
 export const MAX_SKILL_BYTES = 30 * 1024;
@@ -56,13 +59,11 @@ export function parseSkillInput(raw: string): SkillSource | null {
   let path = (m[4] ?? "").replace(/^\/+|\/+$/g, "");
   if (/(^|\/)SKILL\.md$/i.test(path)) path = path.replace(/\/?SKILL\.md$/i, ""); // a link to the file itself means its folder
   if (path.split("/").some((p) => p === ".." || p === ".")) return null;
-  return {
-    owner,
-    repo,
-    ...(branch ? { branch } : {}),
-    ...(path ? { path } : {}),
-    ...(skill ? { skill } : {}),
-  };
+  const ref: SkillSource = { owner, repo };
+  if (branch) ref.branch = branch;
+  if (path) ref.path = path;
+  if (skill) ref.skill = skill;
+  return ref;
 }
 
 /** Split a SKILL.md into its frontmatter fields and its body. Null when there is no frontmatter with a name. */
@@ -170,11 +171,9 @@ export async function discover(input: string): Promise<Found[]> {
   const branch =
     s.branch ??
     String(
-      (
-        (await (
-          await gh(`${API}/repos/${s.owner}/${s.repo}`, `${s.owner}/${s.repo}`)
-        ).json()) as any
-      ).default_branch ?? "main",
+      RepoInfo.safeParse(
+        await (await gh(`${API}/repos/${s.owner}/${s.repo}`, `${s.owner}/${s.repo}`)).json(),
+      ).data?.default_branch ?? "main",
     );
   const tree: any = await (
     await gh(
@@ -217,7 +216,8 @@ export function skillsBlock(skills: Skill[]): string {
   );
 }
 /** Add found skills to the installed ones: a skill with the same name is replaced; the total stops at the cap. */
-export function install(have: Skill[], add: Skill[]): { skills: Skill[]; dropped: number } {
+type Installed = { skills: Skill[]; dropped: number };
+export function install(have: Skill[], add: Skill[]): Installed {
   const byName = new Map(have.map((k) => [k.name.toLowerCase(), k]));
   let dropped = 0;
   for (const k of add) {

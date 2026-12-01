@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./ui/shell";
-import { get, load, set, allBots } from "./store";
+import { get, load, set, allBots, type Status } from "./store";
 import { loadConfig, refreshBoat, restoreBoat, useOwnerDev } from "./auth";
 import { saveSecret } from "./keys";
 import { listCreds } from "./keys";
@@ -18,6 +18,7 @@ const showErr = (m: any) => {
   const p = document.createElement("pre");
   p.style.cssText = "padding:12px;white-space:pre-wrap;color:#f77";
   p.textContent = "tablins error: " + String(m?.stack ?? m?.message ?? m).slice(0, 900);
+  // SAFETY: Element.append takes nodes; bun-types shadows the DOM signature.
   (document.body as any).append(p);
 };
 addEventListener("error", (e: any) => {
@@ -49,14 +50,15 @@ async function init() {
   if (get().onboarded)
     set({
       status: Object.fromEntries(
-        allBots().map((b) => [b, { state: "idle", line: taglineOf(b) }]),
-      ) as any,
+        allBots().map((b) => [b, { state: "idle", line: taglineOf(b) } satisfies Status]),
+      ),
     });
   startIdleWatcher();
   await adopt();
 }
 void init();
 addEventListener("pagehide", () => stopAllOnClose());
+// SAFETY: window has no `tb`; this assigns the dev/test hooks.
 (window as any).tb = {
   get,
   set,
@@ -66,10 +68,11 @@ addEventListener("pagehide", () => stopAllOnClose());
   toolsFor,
   promptFor,
   boat: { refreshBoat, restoreBoat, saveSecret },
-}; // dev/test hooks
+};
 
-class Boundary extends React.Component<{ children: any }, { e: any }> {
-  state = { e: null as any };
+type BoundaryState = { e: any };
+class Boundary extends React.Component<{ children: any }, BoundaryState> {
+  state: BoundaryState = { e: null };
   static getDerivedStateFromError(e: any) {
     return { e };
   }

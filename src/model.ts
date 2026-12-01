@@ -2,14 +2,7 @@
 // Dev only: provider "emulator" points an Anthropic model at emulate's AI service through our dev server (/ai).
 import { get, set, isEmulator } from "./store";
 import { loadCred } from "./keys";
-import {
-  PROVIDERS,
-  defaultModel,
-  findModel,
-  models,
-  shortName,
-  type ProviderId,
-} from "./providers";
+import { PROVIDERS, defaultModel, findModel, models, shortName } from "./providers";
 export { models };
 
 const emuBase = () =>
@@ -46,7 +39,7 @@ export function reconcileModel() {
       next = { provider: cur.provider, id: defaultModel(cur.provider) };
     if (!next) {
       const p = PROVIDERS.find((x) => s.creds[x.id]);
-      next = p ? { provider: p.id as ProviderId, id: defaultModel(p.id) } : null;
+      next = p ? { provider: p.id, id: defaultModel(p.id) } : null;
     }
   }
   if (next?.provider !== cur?.provider || next?.id !== cur?.id)

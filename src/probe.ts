@@ -15,8 +15,8 @@ export async function probe(provider: ProviderId): Promise<ProbeResult> {
     const r: any = await models
       .streamSimple(
         model,
-        { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] } as any,
-        { apiKey: "sk-probe-not-a-real-key", maxTokens: 1 } as any,
+        { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
+        { apiKey: "sk-probe-not-a-real-key", maxTokens: 1 },
       )
       .result();
     if (r.stopReason !== "error") return { provider, outcome: "ok", message: "answered" };

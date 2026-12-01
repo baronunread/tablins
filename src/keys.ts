@@ -1,6 +1,8 @@
 // S5: credentials at rest = AES-GCM ciphertext in IndexedDB; the CryptoKey is non-extractable, also in IndexedDB.
 // One record per provider: { iv, ct, kind }. kind is "key" (an API key); a record from before kinds existed has
 // no kind and is an API key. Any other kind (an old ChatGPT sign-in) is ignored.
+import { z } from "zod";
+
 export type CredKind = "key";
 const isKey = (rec: any) => !rec?.kind || rec.kind === "key";
 const DB = "tablins-keys";
@@ -70,11 +72,11 @@ export async function loadKey(provider: string): Promise<string | null> {
 /** Which providers have a credential, and of what kind. Nothing is decrypted. */
 export async function listCreds(): Promise<Record<string, CredKind>> {
   const db = await open();
-  const keys = await tx<IDBValidKey[]>(db, "keys", "readonly", (s) => s.getAllKeys());
+  const names = z
+    .array(z.string())
+    .parse(await tx<IDBValidKey[]>(db, "keys", "readonly", (s) => s.getAllKeys()));
   const recs = await tx<any[]>(db, "keys", "readonly", (s) => s.getAll());
-  return Object.fromEntries(
-    keys.flatMap((k, i) => (isKey(recs[i]) ? [[String(k), "key" as const]] : [])),
-  );
+  return Object.fromEntries(names.flatMap((k, i) => (isKey(recs[i]) ? [[k, "key" as const]] : [])));
 }
 /** Other secrets this browser keeps (the boat refresh token), encrypted like the keys and never listed as a provider. */
 export async function saveSecret(name: string, secret: string) {
