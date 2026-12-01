@@ -122,7 +122,8 @@ test("forget removes matching lines from every scope; history is capped", () => 
 });
 
 test("renaming a bot moves every key it lives under", () => {
-  const s = {
+  const s: State = {
+    ...get(),
     custom: [{ name: "New bot 1", job: "j", tools: [], named: false }],
     feeds: {
       "New bot 1": [{ id: "1", at: 0, bot: "New bot 1", kind: "note", text: "hi" }],
@@ -143,14 +144,26 @@ test("renaming a bot moves every key it lives under", () => {
       Chief: { state: "working", line: "Waiting", on: "New bot 1" },
     },
     spend: { "New bot 1": { day: "d", usd: 1, tokensIn: 1, tokensOut: 1 } },
-    vms: [{ id: "v", bot: "New bot 1" }],
+    vms: [
+      {
+        id: "v",
+        bot: "New bot 1",
+        label: "v",
+        state: "asleep",
+        runningSince: null,
+        accruedSec: 0,
+        lastUsed: 0,
+        day: "d",
+      },
+    ],
     selected: "New bot 1",
     memory: {
       team: "",
       bots: { "New bot 1": "- a" },
       history: [{ at: 1, scope: "New bot 1", text: "- old" }],
     },
-  } as unknown as State;
+  };
+  // SAFETY: renameState returns a Partial<State> in which every field read below is always set.
   const r = renameState(s, "New bot 1", "Writer") as any;
   expect(r.custom[0]).toMatchObject({ name: "Writer", named: true });
   expect(Object.keys(r.feeds)).toEqual(["Writer", "Chief"]);
