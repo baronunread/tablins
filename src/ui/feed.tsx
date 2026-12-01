@@ -10,7 +10,7 @@ import { Face } from "./face";
 import { BoatSignIn } from "./controls";
 import { IconBtn } from "./ibtn";
 import { FloatWin } from "./floatwin";
-import { Arrow, Check, Chevron, Cross, Expand, External, GitHubMark, Minus, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
+import { Arrow, Check, Chevron, Cross, Expand, External, GitHubMark, PopOut, IcCode, IcEnv, IcFile, IcGlobe, IcHandoff, IcLink, IcList, IcSearch, IcTable, Moon, Shrink } from "./icons";
 export { Face, FACE_COLORS } from "./face";
 
 // A boat page in an iframe. The page is cross-origin isolated (COEP require-corp), and boat's pages send no COEP/CORP of their
@@ -103,7 +103,6 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   const visible = useVisible();
   const [open, setOpen] = useState(true);
   const [big, setBig] = useState(false); // maximised floating window
-  const [mini, setMini] = useState(false); // minimised to its title bar
   const [hidden, setHidden] = useState(() => hiddenFloat.has(item.vmId)); // closed: only the chat line shows
   const [popped, setPopped] = useState(() => poppedOut.has(item.vmId));
   const [url, setUrl] = useState<string | null>(null);
@@ -149,7 +148,7 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
   if (deleted) cover = <div className="msg2">This computer was deleted.</div>;
   else if (vm.state === "asleep") cover = <div className="msg2">Asleep. It wakes in a few seconds.<button className="btn sm" onClick={() => { setOpen(true); void wake(vm); }}>Wake it</button></div>;
   else if (!latest) cover = <div className="msg2">The current desktop is further down.</div>;
-  else if (hidden) cover = <div className="msg2">Window closed.<button className="btn sm" onClick={() => { hiddenFloat.delete(item.vmId); setHidden(false); }}>Show the desktop</button></div>;
+  else if (hidden) cover = <div className="msg2">Preview closed.<button className="btn sm" onClick={() => { hiddenFloat.delete(item.vmId); setHidden(false); }}>Show the desktop</button></div>;
   else if (popped) cover = <div className="msg2">Open in its own window.<button className="btn sm" onClick={() => { poppedOut.delete(item.vmId); setPopped(false); }}>Show here</button></div>;
   else if (!visible) cover = <div className="msg2">Paused while this tab is hidden.</div>;
   else if (err) cover = <div className="msg2">{err}<button className="btn sm" onClick={() => setTries(tries + 1)}>Try again</button></div>;
@@ -162,39 +161,46 @@ function ComputerCard({ item, latest }: { item: Extract<FeedItem, { kind: "compu
       ))}
     </ol>
   );
-  const card = (
-    <div className={"cc" + (floating ? " infloat" : "")}>
+  const screen = !compact && (
+    <div className="cc-screen">
+      {url && <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" onLoad={() => setLoaded(true)} />}
+      <div className={"boot" + (out && !cover ? " out" : "")}>
+        <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
+        <span className="dock"><i /><i /><i /><i /></span><span className="shimmer" />
+        {cover ?? (replay ? stages : null)}
+        {!cover && replay && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
+      </div>
+    </div>
+  );
+  const close = () => { hiddenFloat.add(item.vmId); setHidden(true); setBig(false); };
+  if (!floating) return (
+    <div className="cc">
       <div className="cc-bar">
         <Face name={vm.bot} size={28} />
         <div className="m"><b>{title}</b><span>{meta}</span></div>
-        <span className="r">
-          {live && url && <IconBtn label="Pop out" onClick={() => { popOut(item.vmId, url, title); setPopped(true); }}><PopOut /></IconBtn>}
-          {floating && <IconBtn label={mini ? "Restore" : "Minimise"} onClick={() => { setMini(!mini); setBig(false); }}>{mini ? <Expand /> : <Minus />}</IconBtn>}
-          {floating && !mini && <IconBtn label={big ? "Restore size" : "Maximise"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>}
-          {running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}
-          {floating && <IconBtn label="Close the window" onClick={() => { hiddenFloat.add(item.vmId); setHidden(true); setBig(false); setMini(false); }}><Cross /></IconBtn>}
-        </span>
+        <span className="r">{running ? <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn> : null}</span>
       </div>
-      {!compact && <div className="cc-screen" hidden={mini}>
-        {url && <Frame src={url} title={`${vm.bot}'s live desktop`} allow="autoplay; fullscreen; clipboard-read; clipboard-write" onLoad={() => setLoaded(true)} />}
-        <div className={"boot" + (out && !cover ? " out" : "")}>
-          <span className="glow" /><span className="bar"><i style={{ width: "5%" }} /><i style={{ width: "12%" }} /><i style={{ width: "6%", marginLeft: "auto" }} /></span>
-          <span className="dock"><i /><i /><i /><i /></span><span className="shimmer" />
-          {cover ?? (replay ? stages : null)}
-          {!cover && replay && <span className="elapsed">{ready ? `Ready in ${elapsed}` : elapsed}</span>}
-        </div>
-      </div>}
+      {screen}
     </div>
   );
-  if (!floating) return card;
+  // Floating, like T3 Code's preview mini player: only the picture; a small toolbar shows on hover (always on touch screens).
   return (
     <>
       <div className="ccline">
         <Face name={vm.bot} size={20} />
         <span className="m"><b>{title}</b> · {meta}</span>
-        {mini || big ? <button className="btn sm" onClick={() => { setMini(false); setBig(false); }}>Show</button> : <span className="ccnote">In the window</span>}
+        {big ? <button className="btn sm" onClick={() => setBig(false)}>Make small</button> : <span className="ccnote">In the preview</span>}
       </div>
-      <FloatWin mode={big ? "max" : mini ? "min" : "open"}>{card}</FloatWin>
+      <FloatWin mode={big ? "max" : "open"} label={`${title}, live desktop`}>
+        {screen}
+        <div className="fw-pill">
+          <span className="fw-handle" aria-hidden="true" title="Drag to move"><Face name={vm.bot} size={16} /></span>
+          <IconBtn label={big ? "Make small" : "Make big"} pressed={big} onClick={() => setBig(!big)}>{big ? <Shrink /> : <Expand />}</IconBtn>
+          {url && <IconBtn label="Open in its own window" onClick={() => { popOut(item.vmId, url, title); setPopped(true); }}><PopOut /></IconBtn>}
+          {running && <IconBtn label="Put to sleep" onClick={() => void sleepVm(vm.id)}><Moon /></IconBtn>}
+          <IconBtn label="Close the preview" onClick={close}><Cross /></IconBtn>
+        </div>
+      </FloatWin>
     </>
   );
 }

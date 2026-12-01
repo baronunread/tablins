@@ -189,26 +189,25 @@ a{color:inherit}
 .ap .acts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0 28px}
 
 /* The computer: a framed window. While it starts, a skeleton desktop with real stages; then it cross-fades to the live frame. */
-/* the floating desktop window */
+/* the floating preview of a live computer (like T3 Code's mini player) */
 .floatlayer{position:fixed;inset:0;pointer-events:none;z-index:40}
-.floatwin{position:absolute;pointer-events:auto;border-radius:14px;box-shadow:var(--pop);background:var(--panel)}
-.floatwin.dragging{user-select:none}
-.floatwin .cc{max-width:none;box-shadow:none;background:transparent}
-.floatwin .cc-bar{cursor:grab}
-.floatwin.dragging .cc-bar{cursor:grabbing}
-.floatwin.min{width:280px}
-.floatwin.min button[aria-label="Pop out"],.floatwin.min button[aria-label="Put to sleep"]{display:none}
-/* minimised and on phones the title bar is one line: the cost is on the chat line already */
-.floatwin.min .cc-bar .m>span,.floatwin.phone .cc-bar .m>span{display:none}
-.floatwin.min .cc-bar .m b,.floatwin.phone .cc-bar .m b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.floatwin.min .cc-bar,.floatwin.phone .cc-bar{min-height:40px;padding-top:4px;padding-bottom:4px}
-.floatwin.min .cc-bar{padding-bottom:6px}
+.floatwin{position:absolute;pointer-events:auto;border-radius:12px;background:var(--screen);box-shadow:0 0 0 1px var(--edge),0 18px 40px -8px rgb(0 0 0/.45),0 4px 10px rgb(0 0 0/.18)}
+.floatwin .cc-screen{position:absolute;inset:0;aspect-ratio:auto;border-radius:inherit;box-shadow:none}
 .floatwin.max{left:12px;right:12px;top:12px;bottom:12px}
-.floatwin.max .cc{height:100%;display:flex;flex-direction:column}
-.floatwin.max .cc-screen{flex:1;aspect-ratio:auto}
-.floatwin.phone{left:8px;right:8px;top:auto;bottom:96px} /* above the message box, below the bot list */
-.floatwin.phone.min{left:auto;width:min(300px,calc(100% - 16px))}
-.fw-grip{position:absolute;right:3px;bottom:3px;width:14px;height:14px;cursor:nwse-resize;border-right:2px solid var(--faint);border-bottom:2px solid var(--faint);border-radius:0 0 6px 0;opacity:.6}
+.floatwin.dragging,.floatwin.dragging *{user-select:none;cursor:grabbing}
+.floatwin.dragging iframe{pointer-events:none} /* the stream must not swallow the drag */
+/* A small handle that is always there (the bot face); pointing at it opens the toolbar. The page never sees the pointer while
+   it is over the stream (another site's frame), so a hover on the whole preview cannot be relied on. */
+.fw-pill{position:absolute;top:6px;right:6px;display:flex;align-items:center;gap:1px;padding:2px;border-radius:9px;background:color-mix(in oklab,var(--panel) 90%,transparent);backdrop-filter:blur(14px);box-shadow:0 0 0 1px var(--line),0 4px 12px rgb(0 0 0/.2);cursor:grab;touch-action:none}
+.fw-pill>:not(.fw-handle){display:none}
+.fw-pill:hover>:not(.fw-handle),.fw-pill:focus-within>:not(.fw-handle),.floatwin.dragging .fw-pill>:not(.fw-handle),.floatwin.max .fw-pill>:not(.fw-handle){display:grid}
+@media (hover:none){.fw-pill>:not(.fw-handle){display:grid}}
+.fw-handle{display:grid;place-items:center;width:26px;height:26px}
+.fw-pill .ibtn,.fw-pill button{width:26px;height:26px}
+.fw-grip{position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;touch-action:none}
+.fw-grip::after{content:"";position:absolute;left:4px;bottom:4px;width:7px;height:7px;border-left:2px solid #ffffff80;border-bottom:2px solid #ffffff80;border-radius:0 0 0 3px;opacity:0;transition:opacity .15s var(--ease)}
+.floatwin:hover .fw-grip::after,.fw-grip:hover::after{opacity:1}
+@media (prefers-reduced-motion:no-preference){.floatwin{animation:fadein .2s var(--ease) both}}
 .ccline{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);min-height:28px;max-width:100%}
 .ccline .m{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .ccline .m b{color:var(--fg);font-weight:550}
