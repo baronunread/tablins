@@ -2,7 +2,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import {
-  get,
   isEmulator,
   useStore,
   statusOf,
@@ -121,8 +120,8 @@ function FramePreview({
     };
   }, [src, rev, title]);
   useEffect(() => {
-    const f = host.current?.firstElementChild as HTMLElement | null;
-    if (f) f.style.transform = `scale(${k})`;
+    const f = host.current?.firstElementChild;
+    if (f instanceof HTMLElement) f.style.transform = `scale(${k})`;
   }, [k]);
   return <span ref={host} style={{ display: "contents" }} />;
 }
@@ -153,7 +152,7 @@ const STAGES = ["Starting the computer", "Opening a browser", "Ready"];
 // Desktops shown in their own window. One window per computer: popping out again focuses or reloads it, never a second one.
 const poppedOut = new Set<string>();
 const hiddenFloat = new Set<string>(); // computers whose floating window the user closed (this page load)
-function popOut(vmId: string, url: string, title: string) {
+function popOut(vmId: string, url: string) {
   const w = Math.min(1440, screen.availWidth - 80),
     h = Math.min(900, screen.availHeight - 80);
   const left = Math.max(0, (screen.availWidth - w) / 2),
@@ -164,7 +163,6 @@ function popOut(vmId: string, url: string, title: string) {
     `popup,noopener,width=${w},height=${h},left=${left},top=${top}`,
   );
   poppedOut.add(vmId);
-  void title;
 }
 
 /** A pull request a bot opened on your GitHub. */
@@ -477,7 +475,7 @@ function ComputerCard({
             <IconBtn
               label="Open in its own window"
               onClick={() => {
-                popOut(item.vmId, url, title);
+                popOut(item.vmId, url);
                 setPopped(true);
               }}
             >
@@ -579,6 +577,7 @@ function FramePreviewBox({ url, title }: { url: string; title: string }) {
 
 // One request component for every kind of ask (a computer, a public link, a copy, a command...).
 const RESULT = {
+  pending: "Waiting",
   allowed: "Allowed",
   denied: "Not now",
   expired: "Expired",
@@ -587,7 +586,7 @@ const RESULT = {
 function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
   const pending = item.status === "pending";
   const code = item.perm === "shell" || item.perm === "browser" || item.perm === "files";
-  const old = /\?$/.test(item.title); // asks saved by an earlier version are whole questions
+  const old = item.title.endsWith("?"); // asks saved by an earlier version are whole questions
   return (
     <div
       className="ap"
@@ -608,10 +607,7 @@ function Approval({ item }: { item: Extract<FeedItem, { kind: "approval" }> }) {
           {!pending && (
             <>
               {" "}
-              ·{" "}
-              {item.status === "allowed" && item.always
-                ? "Always allowed"
-                : RESULT[item.status as keyof typeof RESULT]}
+              · {item.status === "allowed" && item.always ? "Always allowed" : RESULT[item.status]}
             </>
           )}
         </span>
@@ -859,7 +855,7 @@ function Item({
                 <div className="md">
                   <Streamdown
                     controls={false}
-                    linkSafety={{ enabled: false } as any}
+                    linkSafety={{ enabled: false }}
                     isAnimating={!!item.streaming}
                     mode={item.streaming ? "streaming" : "static"}
                   >
@@ -908,6 +904,7 @@ async function onUiAction(bot: string, name: string, p: any) {
   try {
     const { botTools } = await import("../vm");
     const { pushFeed } = await import("../store");
+    // SAFETY: botTools returns the tool objects by name; bash is always among them.
     const t: any = (botTools("team") as any).bash;
     await t.execute("ui", {
       command: `L='- ${line}'; grep -qxF -- "$L" notes.md 2>/dev/null || printf '%s\\n' "$L" >> notes.md; wc -l < notes.md`,
@@ -955,7 +952,7 @@ function SignInCard({ item, bot }: { item: Extract<FeedItem, { kind: "signin" }>
 
 /** While the bot thinks: a row right under the last message, with the reasoning the model streams (if it streams any). */
 const calm = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  "matchMedia" in globalThis && matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Reveals `target` at a steady pace (faster when far behind), so text that arrives in bursts reads as smooth typing. */
 function useSmoothText(target: string) {
   const [shown, setShown] = useState(() => (calm() ? target : ""));
@@ -1013,7 +1010,7 @@ function SmoothHeight({ children, grow = false }: { children: React.ReactNode; g
       const from = o.style.height ? o.getBoundingClientRect().height : last; // mid-animation: start where it is now
       o.style.overflow = "hidden";
       o.style.height = from + "px";
-      void o.offsetHeight; // commit the start height before the target, so the transition runs
+      o.getBoundingClientRect(); // commit the start height before the target, so the transition runs
       o.style.height = h + "px";
       last = h;
     };
@@ -1093,7 +1090,8 @@ export function Feed({ bot }: { bot: string }) {
   const items = all.filter((i) => !stale(i));
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const lastText = items.at(-1)?.kind === "text" ? (items.at(-1) as any).text.length : 0;
+  const lastItem = items.at(-1);
+  const lastText = lastItem?.kind === "text" ? lastItem.text.length : 0;
   const thought = useStore((s) =>
     s.status[bot]?.state === "thinking" ? (s.status[bot]?.thought?.length ?? 0) + 1 : 0,
   );
@@ -1155,7 +1153,9 @@ export function Feed({ bot }: { bot: string }) {
               </SmoothHeight>
             );
           })}
-          <SmoothHeight>{!(items.at(-1) as any)?.streaming && <Thinking bot={bot} />}</SmoothHeight>
+          <SmoothHeight>
+            {!(lastItem && "streaming" in lastItem && lastItem.streaming) && <Thinking bot={bot} />}
+          </SmoothHeight>
         </div>
       )}
     </div>
@@ -1163,98 +1163,102 @@ export function Feed({ bot }: { bot: string }) {
 }
 
 // [title, what is sent, scripted, subtitle]: the dev emulator only answers the scripted ones, so only those are offered in emulator mode.
-const SUGGEST: Record<string, [string, string, boolean, string][]> = {
-  "Chief of Staff": [
-    [
-      "Plan a bakery landing page",
-      "Plan and ship a bakery landing page with a public link.",
-      true,
-      "Plans it, hands it to Builder, you get a public link.",
+const SUGGEST = new Map(
+  Object.entries({
+    "Chief of Staff": [
+      [
+        "Plan a bakery landing page",
+        "Plan and ship a bakery landing page with a public link.",
+        true,
+        "Plans it, hands it to Builder, you get a public link.",
+      ],
+      [
+        "Weekly news watch",
+        "Ask Scout to check unkernel.dev for news every Monday.",
+        false,
+        "Scout checks a site for you every Monday.",
+      ],
+      [
+        "Who does what?",
+        "Which of my bots should do what?",
+        false,
+        "How the team would split your work.",
+      ],
     ],
-    [
-      "Weekly news watch",
-      "Ask Scout to check unkernel.dev for news every Monday.",
-      false,
-      "Scout checks a site for you every Monday.",
+    Builder: [
+      [
+        "A site for Rosa's bakery",
+        "Build a one-page site for Rosa's bakery and give me a link.",
+        false,
+        "One page, live, with a public link.",
+      ],
+      [
+        "A yoga studio landing page",
+        "Make a landing page for a small yoga studio.",
+        false,
+        "Calm and clean, ready to share.",
+      ],
+      [
+        "Show me your computer",
+        "Show me what you can do on your computer.",
+        false,
+        "Watch Builder work on its own desktop.",
+      ],
     ],
-    [
-      "Who does what?",
-      "Which of my bots should do what?",
-      false,
-      "How the team would split your work.",
+    Scout: [
+      [
+        "Research unkernel",
+        "Please research unkernel: search, read, and open it in a real browser for a screenshot.",
+        true,
+        "Searches, reads, and screenshots it in a real browser.",
+      ],
+      [
+        "Compare two static hosts",
+        "Compare two static site hosts and show a table.",
+        false,
+        "A table with the sources.",
+      ],
+      [
+        "Recent WebAssembly posts",
+        "Find three recent posts about WebAssembly in the browser.",
+        false,
+        "Three finds, with links.",
+      ],
     ],
-  ],
-  Builder: [
-    [
-      "A site for Rosa's bakery",
-      "Build a one-page site for Rosa's bakery and give me a link.",
-      false,
-      "One page, live, with a public link.",
-    ],
-    [
-      "A yoga studio landing page",
-      "Make a landing page for a small yoga studio.",
-      false,
-      "Calm and clean, ready to share.",
-    ],
-    [
-      "Show me your computer",
-      "Show me what you can do on your computer.",
-      false,
-      "Watch Builder work on its own desktop.",
-    ],
-  ],
-  Scout: [
-    [
-      "Research unkernel",
-      "Please research unkernel: search, read, and open it in a real browser for a screenshot.",
-      true,
-      "Searches, reads, and screenshots it in a real browser.",
-    ],
-    [
-      "Compare two static hosts",
-      "Compare two static site hosts and show a table.",
-      false,
-      "A table with the sources.",
-    ],
-    [
-      "Recent WebAssembly posts",
-      "Find three recent posts about WebAssembly in the browser.",
-      false,
-      "Three finds, with links.",
-    ],
-  ],
-};
-const ABOUT: Record<string, { role: string; does: [React.ReactNode, string][] }> = {
-  "Chief of Staff": {
-    role: "Plans the work and hands it to Builder or Scout.",
-    does: [
-      [<IcList />, "Breaks a goal into a short plan"],
-      [<IcHandoff />, "Hands tasks to Builder or Scout"],
-      [<IcFile />, "Keeps notes in plan.md"],
-    ],
-  },
-  Builder: {
-    role: "Builds and ships sites on its own computer.",
-    does: [
-      [<IcCode />, "Writes and runs real code"],
-      [<IcEnv />, "Works on its own Linux desktop you can watch"],
-      [<IcLink />, "Gives you a public link"],
-    ],
-  },
-  Scout: {
-    role: "Researches the web and drives a real Chrome.",
-    does: [
-      [<IcSearch />, "Searches and reads pages"],
-      [<IcGlobe />, "Opens sites in a real browser"],
-      [<IcTable />, "Reports with tables and sources"],
-    ],
-  },
-};
+  } satisfies Record<string, [string, string, boolean, string][]>),
+);
+const ABOUT = new Map(
+  Object.entries({
+    "Chief of Staff": {
+      role: "Plans the work and hands it to Builder or Scout.",
+      does: [
+        [<IcList />, "Breaks a goal into a short plan"],
+        [<IcHandoff />, "Hands tasks to Builder or Scout"],
+        [<IcFile />, "Keeps notes in plan.md"],
+      ],
+    },
+    Builder: {
+      role: "Builds and ships sites on its own computer.",
+      does: [
+        [<IcCode />, "Writes and runs real code"],
+        [<IcEnv />, "Works on its own Linux desktop you can watch"],
+        [<IcLink />, "Gives you a public link"],
+      ],
+    },
+    Scout: {
+      role: "Researches the web and drives a real Chrome.",
+      does: [
+        [<IcSearch />, "Searches and reads pages"],
+        [<IcGlobe />, "Opens sites in a real browser"],
+        [<IcTable />, "Reports with tables and sources"],
+      ],
+    },
+  } satisfies Record<string, { role: string; does: [React.ReactNode, string][] }>),
+);
 function Empty({ bot }: { bot: string }) {
   const emu = useStore(isEmulator);
-  const cards = (SUGGEST[bot] ?? []).filter(([, , scripted]) => scripted || !emu);
-  const a = ABOUT[bot];
+  const cards = (SUGGEST.get(bot) ?? []).filter(([, , scripted]) => scripted || !emu);
+  const a = ABOUT.get(bot);
   const job = useStore((s) => s.custom.find((c) => c.name === bot));
   return (
     <div className="empty">

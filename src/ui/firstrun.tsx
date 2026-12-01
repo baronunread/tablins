@@ -1,6 +1,6 @@
 // First run: who the team is, then a two-step setup (a model, optionally computers), then what each bot does.
 import React, { useState } from "react";
-import { BOTS, get, isEmulator, needsKey, set, useStore } from "../store";
+import { BOTS, isEmulator, needsKey, set, useStore, type Status } from "../store";
 import { selectModel } from "../runtime";
 import { BOT_DEFS } from "../bots";
 import { PROVIDERS, providerDef, type ProviderId } from "../providers";
@@ -15,11 +15,11 @@ const TILES: { id: ProviderId; sub: string }[] = [
   { id: "anthropic", sub: "Claude, with an API key" },
 ];
 const MORE: ProviderId[] = ["xai", "groq", "mistral", "deepseek"];
-const DOES: Record<string, string> = {
-  "Chief of Staff": "Plans a bakery landing page and hands the work to Builder.",
-  Builder: "Builds the site on its own computer and gives you a public link.",
-  Scout: "Researches a topic in a real browser and reports with sources.",
-};
+const DOES = new Map([
+  ["Chief of Staff", "Plans a bakery landing page and hands the work to Builder."],
+  ["Builder", "Builds the site on its own computer and gives you a public link."],
+  ["Scout", "Researches a topic in a real browser and reports with sources."],
+]);
 
 export function FirstRun() {
   const creds = useStore((s) => s.creds);
@@ -128,8 +128,11 @@ export function FirstRun() {
             set({
               onboarded: true,
               status: Object.fromEntries(
-                BOTS.map((b) => [b, { state: "idle", line: BOT_DEFS[b]!.tagline }]),
-              ) as any,
+                BOTS.map((b) => [
+                  b,
+                  { state: "idle", line: BOT_DEFS[b]!.tagline } satisfies Status,
+                ]),
+              ),
             })
           }
         >
@@ -141,7 +144,7 @@ export function FirstRun() {
             <div key={b} className="dcard">
               <Face name={b} size={32} />
               <b>{b}</b>
-              <p>{DOES[b]}</p>
+              <p>{DOES.get(b)}</p>
             </div>
           ))}
         </div>

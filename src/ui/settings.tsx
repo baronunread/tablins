@@ -1,7 +1,7 @@
 // Settings: a page (not a dialog). A section nav, then per section an h2 over a rounded card of rows split by hairlines.
 // A row is a title and a short description on the left, its control on the right.
 import React, { useEffect, useState } from "react";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
+import { z } from "zod";
 import {
   Select,
   SelectContent,
@@ -27,7 +27,6 @@ import {
   set,
   useBots,
   useStore,
-  type PermMode,
   type PermType,
 } from "../store";
 import { disconnectProvider, resetConversations, selectModel } from "../runtime";
@@ -162,7 +161,7 @@ function ModelPicker() {
           value={value}
           onValueChange={(v) => {
             const o = opts.find((x) => x.value === v);
-            if (o) selectModel(o.provider as ProviderId, o.id);
+            if (o) selectModel(o.provider, o.id);
           }}
         >
           <SelectTrigger className="sel wide" aria-label="Team model">
@@ -462,20 +461,25 @@ function Environments() {
 }
 
 // ---- Permissions / General ------------------------------------------------------------------------------------------------------
+// SAFETY: PERM_LABELS has exactly one entry per PermType, so its keys are PermTypes.
+const PERM_TYPES = Object.keys(PERM_LABELS) as PermType[];
+const PermModeChoice = z.enum(["allow", "ask", "block"]);
 function Permissions() {
   const perms = useStore((s) => s.settings.perms);
   return (
     <Card title="What bots may do">
-      {(Object.keys(PERM_LABELS) as PermType[]).map((p) => (
+      {PERM_TYPES.map((p) => (
         <Row key={p} title={PERM_LABELS[p].label} desc={PERM_LABELS[p].hint}>
           <Pick
             label={PERM_LABELS[p].label}
             value={perms[p]}
-            onChange={(v) =>
-              set((x) => ({
-                settings: { ...x.settings, perms: { ...x.settings.perms, [p]: v as PermMode } },
-              }))
-            }
+            onChange={(v) => {
+              const mode = PermModeChoice.safeParse(v).data;
+              if (mode)
+                set((x) => ({
+                  settings: { ...x.settings, perms: { ...x.settings.perms, [p]: mode } },
+                }));
+            }}
             options={[
               ["allow", "Allow"],
               ["ask", "Ask first"],
@@ -731,7 +735,7 @@ function Skills() {
 function General() {
   const [th, setTh] = useState(theme());
   const [notif, setNotif] = useState(
-    typeof Notification !== "undefined" ? Notification.permission : "denied",
+    "Notification" in globalThis ? Notification.permission : "denied",
   );
   return (
     <>

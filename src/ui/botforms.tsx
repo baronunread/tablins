@@ -15,7 +15,7 @@ function Modal({
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     box.current?.querySelector<HTMLElement>("textarea,input,button")?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();

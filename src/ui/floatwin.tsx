@@ -12,8 +12,7 @@ const GAP = 12,
 const heightOf = (w: number) => Math.round((w * 9) / 16); // the desktop streams at 16:9
 /** The message box, which the preview never covers when it can avoid it. */
 const composerTop = () =>
-  (document.querySelector(".comp") as HTMLElement | null)?.getBoundingClientRect().top ??
-  innerHeight;
+  document.querySelector<HTMLElement>(".comp")?.getBoundingClientRect().top ?? innerHeight;
 function clamp(g: Geo): Geo {
   const w = Math.min(Math.max(g.w, MIN_W), innerWidth - GAP * 2);
   return {
@@ -40,6 +39,7 @@ const layer = () => {
   if (!host) {
     host = document.createElement("div");
     host.className = "floatlayer";
+    // SAFETY: Element.append takes nodes; bun-types shadows the DOM signature.
     (document.body as any).append(host);
   }
   return host;
@@ -77,7 +77,8 @@ export function FloatWin({
   }, [g]);
   const onDown = (e: React.PointerEvent) => {
     if (mode === "max") return;
-    const t = e.target as HTMLElement;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
     const kind = t.closest(".fw-grip")
       ? "size"
       : t.closest(".fw-pill") && !t.closest("button")
@@ -88,7 +89,7 @@ export function FloatWin({
     drag.current = { kind, sx: e.clientX, sy: e.clientY, g };
     moved.current = true;
     setDragging(true);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;

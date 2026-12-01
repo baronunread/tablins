@@ -25,7 +25,7 @@ import { interrupt, resetConversations, selectModel, submit } from "../runtime";
 import { Feed } from "./feed";
 import { Face } from "./face";
 import { DeleteDialog, NewBotDialog, RenameDialog } from "./botforms";
-import { Arrow, Check, ChevronDown, IcGear, IcPlus, Send, Stop, Mark } from "./icons";
+import { Check, ChevronDown, IcGear, IcPlus, Send, Stop, Mark } from "./icons";
 import { syncTitle } from "../perms";
 import { boatApi } from "../boatapi";
 import { markAsleep } from "../computer";
@@ -491,7 +491,7 @@ export function App() {
   useVmSync();
   useEffect(() => {
     const open = (e: Event) =>
-      setView({ section: ((e as CustomEvent).detail as SectionId) ?? "models" });
+      setView({ section: (e instanceof CustomEvent ? e.detail : undefined) ?? "models" });
     const close = () => setView(null);
     addEventListener(OPEN_SETTINGS, open);
     addEventListener(CLOSE_SETTINGS, close);

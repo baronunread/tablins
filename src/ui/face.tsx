@@ -3,13 +3,14 @@
 import React, { useEffect, useRef } from "react";
 
 export const FACE_COLORS = ["#8e7dff", "#e9c46a", "#2a9d8f", "#e76f51", "#4cc9f0", "#f4a261"];
-const FIXED: Record<string, string> = {
-  "Chief of Staff": FACE_COLORS[0]!,
-  Builder: FACE_COLORS[1]!,
-  Scout: FACE_COLORS[2]!,
-};
+const FIXED = new Map([
+  ["Chief of Staff", FACE_COLORS[0]!],
+  ["Builder", FACE_COLORS[1]!],
+  ["Scout", FACE_COLORS[2]!],
+]);
 export const colorOf = (name: string) => {
-  if (FIXED[name]) return FIXED[name]!;
+  const fixed = FIXED.get(name);
+  if (fixed) return fixed;
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   // Other bots never take the fixed three's colours, so a new bot never looks like Chief, Builder or Scout.

@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
-import { get, set, useStore } from "../store";
+import { useStore } from "../store";
 import { makePkce, signInBoat, useOwnerDev, type Pkce } from "../auth";
 import { Check, ChevronDown } from "./icons";
 
