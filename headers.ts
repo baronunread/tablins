@@ -28,4 +28,9 @@ export const headersFile = () =>
   Object.entries({ ...ISO, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" })
     .map(([k, v]) => `  ${k}: ${v}`)
     .join("\n") +
-  "\n";
+  "\n" +
+  // Link previews show the share image from other sites, which same-origin CORP would block.
+  PUBLIC_IMAGES.map(
+    (p) => `${p}\n  ! cross-origin-resource-policy\n  cross-origin-resource-policy: cross-origin\n`,
+  ).join("");
+const PUBLIC_IMAGES = ["/og.png", "/icon.svg", "/brand/*"];
