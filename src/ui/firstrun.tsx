@@ -116,7 +116,7 @@ export function FirstRun() {
             </div>
             <small>
               Bots get real Linux machines with Chrome in your boat account. You pay boat directly.
-              Without one they can still plan, search and write notes.
+              Without one they can still plan, write files and run commands in this tab.
             </small>
             {auth === "none" && <BoatSignIn />}
           </section>

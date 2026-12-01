@@ -832,8 +832,13 @@ export async function preferFreeIfNeeded() {
     selectModel("openrouter", free[0]!.id);
 }
 // Save a credential for a provider. The first provider connected becomes the team model.
-export async function connectProvider(provider: ProviderId, kind: CredKind, secret: string) {
-  await saveCred(provider, kind, secret);
+export async function connectProvider(
+  provider: ProviderId,
+  kind: CredKind,
+  secret: string,
+  remember = true,
+) {
+  await saveCred(provider, kind, secret, remember);
   set((x) => ({ creds: { ...x.creds, [provider]: kind } }));
   reconcileModel();
   for (const a of agents.values()) a.state.model = getModel();

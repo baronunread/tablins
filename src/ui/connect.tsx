@@ -6,7 +6,15 @@ import { connectProvider } from "../runtime";
 import { makePkce, signInOpenRouter, type Pkce } from "../auth";
 import { External } from "./icons";
 
-function KeyForm({ id, onDone }: { id: ProviderId; onDone?: () => void }) {
+function KeyForm({
+  id,
+  remember,
+  onDone,
+}: {
+  id: ProviderId;
+  remember: boolean;
+  onDone?: () => void;
+}) {
   const p = providerDef(id)!;
   const [key, setKey] = useState("");
   const [msg, setMsg] = useState("");
@@ -17,7 +25,7 @@ function KeyForm({ id, onDone }: { id: ProviderId; onDone?: () => void }) {
       setMsg(`That doesn't look like a ${p.name} key. They start with ${p.keyPrefix}`);
       return;
     }
-    await connectProvider(id, "key", k);
+    await connectProvider(id, "key", k, remember);
     setKey("");
     setMsg("");
     onDone?.();
@@ -58,7 +66,7 @@ function KeyForm({ id, onDone }: { id: ProviderId; onDone?: () => void }) {
   );
 }
 
-function OpenRouterSignIn({ onDone }: { onDone?: () => void }) {
+function OpenRouterSignIn({ remember, onDone }: { remember: boolean; onDone?: () => void }) {
   const [pkce, setPkce] = useState<Pkce | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,7 +81,7 @@ function OpenRouterSignIn({ onDone }: { onDone?: () => void }) {
     void makePkce().then(setPkce);
     w.done
       .then(async (key) => {
-        await connectProvider("openrouter", "key", key);
+        await connectProvider("openrouter", "key", key, remember);
         onDone?.();
       })
       .catch((e) => setErr(String(e?.message ?? e)))
@@ -99,18 +107,32 @@ function OpenRouterSignIn({ onDone }: { onDone?: () => void }) {
 export function ProviderConnect({ id, onDone }: { id: ProviderId; onDone?: () => void }) {
   const p = providerDef(id)!;
   const [keyOpen, setKeyOpen] = useState(false);
+  const [remember, setRemember] = useState(true);
   const signIn = p.auth.includes("openrouter");
   return (
     <div className="connect">
-      {id === "openrouter" && <OpenRouterSignIn onDone={onDone} />}
+      {id === "openrouter" && <OpenRouterSignIn remember={remember} onDone={onDone} />}
       {signIn && !keyOpen && (
         <button className="linkbtn" onClick={() => setKeyOpen(true)}>
           or use an API key
         </button>
       )}
-      {(!signIn || keyOpen) && <KeyForm id={id} onDone={onDone} />}
+      {(!signIn || keyOpen) && <KeyForm id={id} remember={remember} onDone={onDone} />}
+      <label className="chk">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <span>
+          <b>Remember on this device</b>
+          <small>
+            {remember
+              ? `Kept encrypted in this browser and sent only to ${p.name}, never to us.`
+              : `Kept in this tab's memory only, and sent only to ${p.name}. Reloading forgets it.`}
+          </small>
+        </span>
+      </label>
       <div className="fine" style={{ margin: 0 }}>
-        Kept encrypted in this browser and sent only to {p.name}, never to us.
+        {id === "openrouter"
+          ? "Set a credit limit on the key (OpenRouter, Settings, Keys), so a leaked key can only cost that much."
+          : "Use a key with a spending limit, or keep a small prepaid balance, so a leaked key can only cost that much."}
       </div>
     </div>
   );

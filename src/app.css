@@ -2460,6 +2460,10 @@ a {
 .cform .fld {
   width: 100%;
 }
+.connect .chk small {
+  margin-left: 0;
+  font-size: 12.5px;
+}
 .fld .in {
   min-width: 160px;
 }
