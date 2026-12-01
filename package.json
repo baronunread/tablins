@@ -34,7 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4",
+    "@cloudflare/workers-types": "^5",
     "@oxlint/plugins": "1.90.0",
     "@types/bun": "^1.4.5",
     "@types/react": "^19.2.10",
