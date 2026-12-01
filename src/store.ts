@@ -16,7 +16,7 @@ export type PermType =
   | "vm.public"
   | "github";
 export type PermMode = "allow" | "ask" | "block";
-export const PERM_LABELS: Record<PermType, { label: string; hint: string }> = {
+export const PERM_LABELS = {
   files: { label: "Edit files", hint: "Write notes and files in this tab's Linux" },
   shell: { label: "Run commands", hint: "In this tab's Linux and on a bot's computer" },
   web: { label: "Read the web", hint: "Search and read pages" },
@@ -33,8 +33,8 @@ export const PERM_LABELS: Record<PermType, { label: string; hint: string }> = {
     label: "Push code and open pull requests",
     hint: "On your GitHub, as you, in the repos you granted",
   },
-};
-export const DEFAULT_PERMS: Record<PermType, PermMode> = {
+} satisfies Record<PermType, { label: string; hint: string }>;
+export const DEFAULT_PERMS = {
   files: "allow",
   shell: "allow",
   web: "allow",
@@ -45,7 +45,7 @@ export const DEFAULT_PERMS: Record<PermType, PermMode> = {
   "vm.delete": "ask",
   "vm.public": "ask",
   github: "ask",
-};
+} satisfies Record<PermType, PermMode>;
 
 export type Step = {
   id: string;
@@ -179,7 +179,7 @@ const initial = (): State => ({
   skills: [],
   feeds: Object.fromEntries(BOTS.map((b) => [b, []])),
   status: Object.fromEntries(
-    BOTS.map((b) => [b, { state: "asleep", line: "Not started" } as Status]),
+    BOTS.map((b) => [b, { state: "asleep", line: "Not started" } satisfies Status]),
   ),
   vms: [],
   spend: Object.fromEntries(
@@ -199,7 +199,7 @@ let state: State = initial();
 const subs = new Set<() => void>();
 export const get = () => state;
 export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
-  state = { ...state, ...(typeof p === "function" ? p(state) : p) };
+  state = { ...state, ...(p instanceof Function ? p(state) : p) };
   subs.forEach((f) => f());
   persistSoon();
 }
@@ -216,8 +216,9 @@ export function useStore<T>(sel: (s: State) => T): T {
 // Every bot there is: the fixed three, then your own. A name that is not here gets no feed, status or spend (a deleted bot's late writes).
 export const allBotsOf = (s: State): string[] => [...BOTS, ...s.custom.map((c) => c.name)];
 export const allBots = () => allBotsOf(state);
+const FIXED_BOTS: readonly string[] = BOTS;
 export const isBot = (name: string) =>
-  (BOTS as readonly string[]).includes(name) || state.custom.some((c) => c.name === name);
+  FIXED_BOTS.includes(name) || state.custom.some((c) => c.name === name);
 export const customOf = (name: string) => state.custom.find((c) => c.name === name);
 export function useBots(): string[] {
   const custom = useStore((s) => s.custom);
@@ -260,14 +261,12 @@ export function renameState(s: State, from: string, to: string): Partial<State> 
     feeds: Object.fromEntries(
       Object.entries(s.feeds).map(([k, l]) => [
         re(k),
-        l.map(
-          (i) =>
-            ({
-              ...i,
-              ...(k === from ? { bot: to } : {}),
-              ...(i.kind === "handoff" ? { from: re(i.from), to: re(i.to) } : {}),
-            }) as FeedItem,
-        ),
+        l.map((i) => {
+          const moved = k === from ? { ...i, bot: to } : i;
+          return moved.kind === "handoff"
+            ? { ...moved, from: re(moved.from), to: re(moved.to) }
+            : moved;
+        }),
       ]),
     ),
     status: Object.fromEntries(
@@ -310,16 +309,18 @@ export function pushFeed(bot: string, item: FeedInput): string {
   set((s) => ({
     feeds: {
       ...s.feeds,
+      // SAFETY: item is a FeedInput, so adding id, at and bot yields the matching FeedItem member.
       [bot]: [...(s.feeds[bot] ?? []), { ...item, id, at: Date.now(), bot } as FeedItem],
     },
   }));
   return id;
 }
-export function patchFeed(bot: string, id: string, p: Record<string, any>) {
+export function patchFeed(bot: string, id: string, p: Partial<FeedItem>) {
   if (!isBot(bot)) return;
   set((s) => ({
     feeds: {
       ...s.feeds,
+      // SAFETY: callers patch only fields that belong to the item they hold the id of.
       [bot]: (s.feeds[bot] ?? []).map((i) => (i.id === id ? ({ ...i, ...p } as FeedItem) : i)),
     },
   }));
@@ -406,7 +407,7 @@ export function upsertVm(rec: Partial<VmRec> & { id: string }) {
 // Running costs grow with time, but a store selector must return the same value until the store changes, or React re-renders
 // forever. So the live figures read a clock that ticks every 2 s (and tells subscribers), never Date.now() directly.
 let clock = Date.now();
-if (typeof setInterval === "function")
+if ("setInterval" in globalThis)
   setInterval(() => {
     if (state.vms.some((v) => v.runningSince)) {
       clock = Date.now();
@@ -428,24 +429,24 @@ export const computersOn = (s: State) =>
 export const pendingApprovals = (s: State) =>
   Object.values(s.feeds)
     .flat()
-    .filter((i) => i.kind === "approval" && i.status === "pending") as Extract<
-    FeedItem,
-    { kind: "approval" }
-  >[];
+    .filter(
+      (i): i is Extract<FeedItem, { kind: "approval" }> =>
+        i.kind === "approval" && i.status === "pending",
+    );
 export const pendingHandovers = (s: State) =>
   Object.values(s.feeds)
     .flat()
-    .filter((i) => i.kind === "handover" && i.status === "waiting") as Extract<
-    FeedItem,
-    { kind: "handover" }
-  >[];
+    .filter(
+      (i): i is Extract<FeedItem, { kind: "handover" }> =>
+        i.kind === "handover" && i.status === "waiting",
+    );
 export const pendingPicks = (s: State) =>
   Object.values(s.feeds)
     .flat()
-    .filter((i) => i.kind === "forks" && !i.picked && i.styles.length > 1) as Extract<
-    FeedItem,
-    { kind: "forks" }
-  >[];
+    .filter(
+      (i): i is Extract<FeedItem, { kind: "forks" }> =>
+        i.kind === "forks" && !i.picked && i.styles.length > 1,
+    );
 
 // ---- persistence (no secrets: no tokens, no desktop URLs, no keys) ------------------------------------
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -519,7 +520,7 @@ export async function load() {
       history: Array.isArray(mem.history) ? mem.history : [],
     };
     const mine = Object.fromEntries(
-      custom.flatMap((c) => [[c.name, { state: "asleep", line: "Not started" } as Status]]),
+      custom.map((c) => [c.name, { state: "asleep", line: "Not started" } satisfies Status]),
     );
     const mineSpend = Object.fromEntries(
       custom.map((c) => [c.name, { day: today(), usd: 0, tokensIn: 0, tokensOut: 0 }]),
@@ -532,12 +533,12 @@ export async function load() {
       status: { ...base.status, ...mine },
       feeds: { ...base.feeds, ...Object.fromEntries(custom.map((c) => [c.name, []])), ...feeds },
       vms: saved.vms ?? [],
-      spend: { ...base.spend, ...mineSpend, ...(saved.spend ?? {}) },
+      spend: { ...base.spend, ...mineSpend, ...saved.spend },
       settings: {
         ...base.settings,
         ...rest,
         model,
-        perms: { ...DEFAULT_PERMS, ...(saved.settings?.perms ?? {}) },
+        perms: { ...DEFAULT_PERMS, ...saved.settings?.perms },
       },
       selected: saved.selected ?? base.selected,
       onboarded: !!saved.onboarded,

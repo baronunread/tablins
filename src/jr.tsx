@@ -16,7 +16,8 @@ import {
 import { Meter, MeterLabel, MeterValue, MeterTrack, MeterIndicator } from "@ui-sdk/react/meter";
 import { Button } from "@ui-sdk/react/button";
 
-export const catalog = defineCatalog(schema, {
+// SAFETY: json-render's catalog generics reject a zod-built definition that the library itself accepts at runtime.
+const catalog = defineCatalog(schema, {
   components: {
     Card: {
       props: z.object({ title: z.string() }),
@@ -48,6 +49,7 @@ export const catalog = defineCatalog(schema, {
     },
   },
 } as any);
+export { catalog };
 
 // Press once: the button then reads as done, so a second click cannot repeat the action.
 function PressButton({ label, emit }: { label: string; emit: (e: string) => void }) {
@@ -67,8 +69,10 @@ function PressButton({ label, emit }: { label: string; emit: (e: string) => void
   );
 }
 
-export const { registry } = defineRegistry(
+const { registry } = defineRegistry(
+  // SAFETY: same json-render generics gap as the catalog above; the registry keys mirror the catalog's components.
   catalog as any,
+  // SAFETY: the component and action maps are keyed by the catalog's names, which the library's types cannot express.
   {
     components: {
       Card: ({ props, children }: any) => (
@@ -116,21 +120,33 @@ export const { registry } = defineRegistry(
     actions: { remember: async () => {} },
   } as any,
 );
+export { registry };
 
 // Partial specs arrive while the tool call's JSON is still streaming: drop children that haven't arrived yet.
-export function sanitize(spec: any) {
-  if (!spec || typeof spec.root !== "string" || !spec.elements || !spec.elements[spec.root])
-    return null;
-  const els: any = {};
-  for (const [k, e] of Object.entries<any>(spec.elements)) {
-    if (!e || typeof e.type !== "string") continue;
+type Json = z.infer<ReturnType<typeof z.json>>;
+const SpecDoc = z.object({ root: z.string(), elements: z.record(z.string(), z.json()) });
+const SpecElement = z
+  .object({
+    type: z.string(),
+    props: z.record(z.string(), z.json()).nullish(),
+    children: z.array(z.string()).nullish(),
+  })
+  .loose();
+
+export function sanitize(spec: Json) {
+  const doc = SpecDoc.safeParse(spec).data;
+  if (!doc?.elements[doc.root]) return null;
+  const els: Record<string, z.infer<typeof SpecElement>> = {};
+  for (const [k, raw] of Object.entries(doc.elements)) {
+    const e = SpecElement.safeParse(raw).data;
+    if (!e) continue;
     els[k] = {
       ...e,
       props: e.props ?? {},
-      children: (e.children ?? []).filter((c: string) => spec.elements[c]?.type),
+      children: (e.children ?? []).filter((c) => SpecElement.safeParse(doc.elements[c]).data?.type),
     };
   }
-  return els[spec.root] ? { root: spec.root, elements: els } : null;
+  return els[doc.root] ? { root: doc.root, elements: els } : null;
 }
 
 class Boundary extends React.Component<{ children: any }, { bad: boolean }> {
@@ -156,14 +172,14 @@ export function UI({
 }) {
   const clean = sanitize(spec);
   if (!clean) return null;
+  // SAFETY: clean is a sanitized json-render spec and registry is the one defineRegistry built for this catalog.
+  const rendered = <Renderer spec={clean as any} registry={registry as any} />;
   return (
     <Boundary>
       <StateProvider initialState={{}}>
         <ActionProvider handlers={{ remember: (p: any) => onAction("remember", p) }}>
           <VisibilityProvider>
-            <ValidationProvider>
-              <Renderer spec={clean as any} registry={registry as any} />
-            </ValidationProvider>
+            <ValidationProvider>{rendered}</ValidationProvider>
           </VisibilityProvider>
         </ActionProvider>
       </StateProvider>
@@ -176,5 +192,11 @@ function withEvents(sc: any) {
   el.properties.on = { type: "object", additionalProperties: {} };
   return sc;
 }
-export const catalogPrompt = () => (catalog as any).prompt() as string;
-export const showUiSchema = () => withEvents((catalog as any).jsonSchema());
+export const catalogPrompt = () => {
+  // SAFETY: defineCatalog's result has prompt() returning a string, but its types hide it.
+  return (catalog as any).prompt() as string;
+};
+export const showUiSchema = () => {
+  // SAFETY: defineCatalog's result has jsonSchema(), but its types hide it.
+  return withEvents((catalog as any).jsonSchema());
+};

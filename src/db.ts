@@ -21,7 +21,7 @@ export async function kvGet<T>(k: string): Promise<T | undefined> {
     return undefined;
   }
 }
-export async function kvSet(k: string, v: unknown) {
+export async function kvSet<T>(k: string, v: T) {
   try {
     const d = await db();
     await new Promise<void>((res, rej) => {

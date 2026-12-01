@@ -1,18 +1,20 @@
+import { z } from "zod";
 import { ensureBoat, refreshBoat } from "./auth";
 // Client for our Worker's boat pass-through. The access token lives in memory only (store.auth), never persisted.
 import { get } from "./store";
 
+type Json = z.infer<ReturnType<typeof z.json>>;
 export type R = { status: number; data: any };
 export async function boatApi(
   action: string,
-  body: Record<string, unknown> = {},
+  body: Record<string, Json> = {},
   opts: { keepalive?: boolean } = {},
 ): Promise<R> {
   if (!opts.keepalive) await ensureBoat(); // renew a token about to expire (no-op for the dev owner account)
   const once = async () => {
     const a = get().auth;
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (a.mode === "boat" && a.token) headers.authorization = "Bearer " + a.token;
+    const headers = new Headers({ "content-type": "application/json" });
+    if (a.mode === "boat" && a.token) headers.set("authorization", "Bearer " + a.token);
     const res = await fetch("/api/boat/" + action, {
       method: "POST",
       headers,

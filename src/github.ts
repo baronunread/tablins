@@ -1,12 +1,6 @@
 // GitHub, as the user: a GitHub App the user installs on the repos they choose, with a user-to-server login.
-// Rules of this file:
-//  - Tokens live in this browser only, encrypted like the API keys (keys.ts). Our Worker finishes the sign-in and the refresh
-//    (GitHub needs the app's client secret for both) and stores nothing.
-//  - GitHub rotates the refresh token on every refresh, so refreshes run one at a time across tabs under a Web Lock, and a
-//    tab that waited uses the access token the other one saved.
-//  - The model never sees a token. On a bot's computer the token is passed to git for one command as an HTTP header
-//    (never written to .git/config or disk), and every output is scrubbed of it.
-//  - Pushing and opening a pull request go through gate("github") first; pushing to the default branch is refused.
+// Tokens stay in this browser, encrypted (keys.ts). GitHub rotates the refresh token each time, so refreshes
+// run one at a time across tabs under a Web Lock. The model never sees a token; push and PR go through gate.
 import { deleteSecret, loadSecret, saveSecret } from "./keys";
 import { makePkce, waitForCode } from "./auth";
 import { get, set, pushFeed } from "./store";
@@ -48,9 +42,7 @@ async function saved(): Promise<Access | null> {
   }
 }
 const withLock = <T>(f: () => Promise<T>): Promise<T> =>
-  (navigator as any).locks?.request
-    ? (navigator as any).locks.request("tablins-github-refresh", f)
-    : f();
+  navigator.locks?.request ? navigator.locks.request("tablins-github-refresh", f) : f();
 let refreshing: Promise<Access | null> | null = null;
 function refresh(): Promise<Access | null> {
   refreshing ??= withLock(async () => {
@@ -149,15 +141,16 @@ export async function connectGithub(
 
 // ---- REST ----------------------------------------------------------------------------------------------------------
 function ghFetch(path: string, init: RequestInit = {}, token?: string) {
+  const headers = new Headers({
+    accept: "application/vnd.github+json",
+    "x-github-api-version": "2022-11-28",
+  });
+  if (token) headers.set("authorization", "Bearer " + token);
+  if (init.body) headers.set("content-type", "application/json");
+  new Headers(init.headers).forEach((v, k) => headers.set(k, v));
   return fetch(API + path, {
     ...init,
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(token ? { authorization: "Bearer " + token } : {}),
-      ...(init.body ? { "content-type": "application/json" } : {}),
-      ...(init.headers ?? {}),
-    },
+    headers,
   });
 }
 async function gh(path: string, init: RequestInit = {}): Promise<{ status: number; data: any }> {
@@ -177,7 +170,7 @@ async function gh(path: string, init: RequestInit = {}): Promise<{ status: numbe
   return { status: r.status, data: await r.json().catch(() => ({})) };
 }
 const REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
-const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._\/-]{1,100}$/;
+const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/;
 const ghErr = (r: { status: number; data: any }) =>
   `GitHub said no (${r.status}${r.data?.message ? ": " + String(r.data.message).slice(0, 160) : ""}).`;
 
@@ -263,11 +256,17 @@ async function run(bot: string, a: any, signal: AbortSignal | undefined, backgro
       const r = await gh(`/repos/${repo}/issues?state=open&per_page=20`);
       if (r.status !== 200) return fail(ghErr(r));
       taint(bot);
-      const list = (r.data as any[])
+      const issues: {
+        number: number;
+        title: string;
+        pull_request?: object;
+        labels?: { name: string }[];
+      }[] = r.data;
+      const list = issues
         .filter((i) => !i.pull_request)
         .map(
           (i) =>
-            `#${i.number} ${i.title}${i.labels?.length ? " [" + i.labels.map((l: any) => l.name).join(", ") + "]" : ""}`,
+            `#${i.number} ${i.title}${i.labels?.length ? " [" + i.labels.map((l) => l.name).join(", ") + "]" : ""}`,
         );
       return text(list.length ? list.join("\n") : "No open issues.");
     }

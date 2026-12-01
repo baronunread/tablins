@@ -1,10 +1,10 @@
 // S2: unkernel in a Web Worker, 4 CPUs, OPFS data disk; guest tools; vsock cron callback.
-import { createKernel, checkSupport } from "unkernel";
+import { createKernel, checkSupport, type KernelHandle } from "unkernel";
 import { set as setStore } from "./store";
 
 const DISTRO =
   "https://mirror.unkernel.dev/github/pithings/unkernel/releases/download/v0.2.0-261128-df6d726/debian.erofs";
-export type Vm = any;
+export type Vm = KernelHandle;
 
 export async function boot(
   log: (s: string) => void,
@@ -15,7 +15,7 @@ export async function boot(
   log("support " + JSON.stringify(sup));
   const disk: any = { kind: "data", template: "bundled" };
   if (opts.backend !== "idb") disk.backend = "opfs";
-  const vm: any = await createKernel({
+  const vm = await createKernel({
     worker: true,
     cpus: opts.cpus ?? 2,
     distro: DISTRO,
@@ -31,7 +31,7 @@ export async function boot(
         );
       else log("stage " + p.stage);
     },
-  } as any);
+  });
   const ms = Math.round(performance.now() - t0);
   let stats: any = null;
   try {
@@ -40,19 +40,26 @@ export async function boot(
   return { vm, ms, info: { transport: vm.transport, stats, isolated: crossOriginIsolated } };
 }
 
-// ---- lazy lifecycle -----------------------------------------------------------------------------
-// The kernel boots on the first file/shell tool call (or when cron is enabled), runs on 2 CPUs, and is released when the
-// tab is hidden or idle and nothing needs it. unkernel has no pause/suspend API, so "release" = sync the disk and stop
-// the kernel (its worker and ~1 GiB of guest memory go away); the OPFS data disk keeps the files, and the next tool call
-// boots again (about 0.7 s warm).
-export const life = {
+// The kernel boots on the first file/shell tool call, and is released when the tab is hidden or idle.
+// unkernel has no pause API, so release = sync the disk and stop the kernel (~1 GiB of memory); the OPFS disk keeps the
+// files and the next tool call boots again (about 0.7 s warm).
+type Life = {
+  boots: number;
+  releases: number;
+  lastBootMs: number;
+  firstToolMs: number;
+  cron: boolean;
+  active: number;
+  vm: Vm | null;
+};
+export const life: Life = {
   boots: 0,
   releases: 0,
   lastBootMs: 0,
   firstToolMs: 0,
   cron: false,
   active: 0,
-  vm: null as Vm | null,
+  vm: null,
 };
 let vmP: Promise<Vm> | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,7 +101,7 @@ function armIdle() {
   if (life.cron || life.active > 0 || !vmP) return;
   idleTimer = setTimeout(() => void releaseVm("idle"), IDLE_MS);
 }
-export async function releaseVm(reason: string): Promise<boolean> {
+export async function releaseVm(_reason: string): Promise<boolean> {
   if (!vmP || life.cron || life.active > 0) return false;
   const vm = await vmP;
   vmP = null;
@@ -137,8 +144,10 @@ export function botTools(bot: string) {
       useVm((vm) =>
         vm.exec("sh", ["-c", script, "sh", root, ...args], input !== undefined ? { input } : {}),
       ),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("exec timeout")), timeoutMs)),
-    ]) as Promise<{ stdout: string; stderr: string; exitCode: number }>;
+      new Promise<never>((_resolve, reject) =>
+        setTimeout(() => reject(new Error("exec timeout")), timeoutMs),
+      ),
+    ]);
   const text = (t: string, details: any = {}) => ({
     content: [{ type: "text" as const, text: t }],
     details,
@@ -211,7 +220,7 @@ export function botTools(bot: string) {
       async execute(
         _id: string,
         a: { command: string; timeoutSec?: number },
-        signal?: AbortSignal,
+        _signal?: AbortSignal,
       ) {
         const t = Math.min(Math.max(a.timeoutSec ?? 20, 1), 120);
         // `timeout -k` inside the guest really kills the process tree member; the JS race is only the backstop.
@@ -227,7 +236,7 @@ export function botTools(bot: string) {
           : {
               content: [{ type: "text" as const, text: `exit ${r.exitCode}\n${out}` }],
               details: { exitCode: r.exitCode },
-              ...(r.exitCode ? { isError: true } : {}),
+              isError: r.exitCode ? true : undefined,
             };
       },
     },
@@ -255,8 +264,9 @@ export async function addRoutine(r: Routine, onTick: (bot: string, task: string)
       ],
       { input: bb },
     );
+    if (!vm.vsock) throw new Error("vsock is not available");
     const listener = vm.vsock.listen(5000);
-    (async () => {
+    void (async () => {
       for (;;) {
         const conn = await listener.accept();
         if (!conn) return;
@@ -273,7 +283,7 @@ export async function addRoutine(r: Routine, onTick: (bot: string, task: string)
   const lines =
     routines
       .map(
-        (x, i) =>
+        (x) =>
           `${x.cron} echo "${x.bot}|${x.task.replace(/["\\$`]/g, "")}" | kwbox vsock connect 5000`,
       )
       .join("\n") + "\n";

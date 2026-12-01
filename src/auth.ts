@@ -1,5 +1,6 @@
 // Sign in with boat and with OpenRouter: OAuth PKCE in a popup. Both come back through /auth/callback on one BroadcastChannel. The access token stays in memory (store.auth), never persisted.
 // Owner dev mode exists ONLY when the local dev Worker has BOAT_API_KEY in .dev.vars; the key never reaches the browser.
+import { z } from "zod";
 import { get, set } from "./store";
 
 export async function loadConfig() {
@@ -23,11 +24,9 @@ export type OAuthCode = {
   error?: string;
   error_description?: string;
 };
+type CodeWait = { done: Promise<OAuthCode | null>; stop: () => void };
 /** Wait for the callback page to post the code for this state. Resolves null on timeout; stop() ends it early. */
-export function waitForCode(
-  state: string,
-  ms = 5 * 60 * 1000,
-): { done: Promise<OAuthCode | null>; stop: () => void } {
+export function waitForCode(state: string, ms = 5 * 60 * 1000): CodeWait {
   const ch = new BroadcastChannel("tablins-oauth");
   let t: ReturnType<typeof setTimeout>, fin: (v: OAuthCode | null) => void;
   const done = new Promise<OAuthCode | null>((r) => (fin = r));
@@ -98,10 +97,9 @@ async function forgetBoat() {
       keepalive: true,
     }).catch(() => {});
 }
-// Both boat tokens stay in this browser, encrypted in IndexedDB like the API keys, so a new tab or an expired hour signs you
-// back in quietly. Our Worker only passes them to boat's token endpoint. boat rotates the refresh token on every refresh and
-// disconnects the app if an old one comes back, and two refreshes at once end the connection: so every tab refreshes under
-// one browser-wide lock, and a tab that waited uses the access token the other one just saved instead of refreshing again.
+// Both boat tokens stay in this browser, encrypted in IndexedDB, so a new tab signs you back in quietly.
+// boat rotates the refresh token each time and disconnects the app if an old one comes back or two refreshes race,
+// so every tab refreshes under one browser-wide lock and a tab that waited uses the token the other one saved.
 const REFRESH = "boat-refresh",
   ACCESS = "boat-access";
 async function useBoatToken(j: any) {
@@ -119,9 +117,7 @@ async function savedAccess(): Promise<{ token: string; expires: number } | null>
   }
 }
 const withLock = <T>(f: () => Promise<T>): Promise<T> =>
-  (navigator as any).locks?.request
-    ? (navigator as any).locks.request("tablins-boat-refresh", f)
-    : f();
+  navigator.locks?.request ? navigator.locks.request("tablins-boat-refresh", f) : f();
 let refreshing: Promise<boolean> | null = null;
 /** A valid access token: the one another tab saved, or a new one from the kept refresh token. false (and signed out) when
  *  boat refuses the refresh token. */
@@ -191,7 +187,12 @@ export const openrouterUrl = (challenge: string, state: string, origin: string) 
     code_challenge_method: "S256",
   });
 /** Opens the popup (call inside the click) and resolves with the API key. Rejects with a readable message. */
-export function signInOpenRouter(p: Pkce): { done: Promise<string>; stop: () => void } {
+const OpenRouterReply = z.object({
+  key: z.string().optional(),
+  error: z.object({ message: z.string().optional() }).optional(),
+});
+type KeyWait = { done: Promise<string>; stop: () => void };
+export function signInOpenRouter(p: Pkce): KeyWait {
   window.open(
     openrouterUrl(p.challenge, p.state, location.origin),
     "openrouter-signin",
@@ -210,12 +211,12 @@ export function signInOpenRouter(p: Pkce): { done: Promise<string>; stop: () => 
         code_challenge_method: "S256",
       }),
     });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok || typeof j.key !== "string" || !j.key)
+    const j = OpenRouterReply.safeParse(await r.json().catch(() => ({}))).data ?? {};
+    if (!r.ok || !j.key)
       throw new Error(
-        `OpenRouter did not give a key (HTTP ${r.status})${j?.error?.message ? ": " + j.error.message : ""}`,
+        `OpenRouter did not give a key (HTTP ${r.status})${j.error?.message ? ": " + j.error.message : ""}`,
       );
-    return j.key as string;
+    return j.key;
   });
   return { done, stop: w.stop };
 }

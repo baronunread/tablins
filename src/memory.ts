@@ -1,8 +1,8 @@
-// What bots remember across chats: one text per bot and one shared by the team, each a list of "- fact" lines. Every change
-// keeps the old text in a short history so you can restore it. Local only (it is saved with the app state in this browser).
+// What bots remember: one text per bot and one for the team, each a list of "- fact" lines.
+// Every change keeps the old text in a short history. Local only (saved with the app state in this browser).
 import type { Memory } from "./store";
 
-export const MEM_CAP = 4000; // characters per memory
+export const MEM_CAP = 4000;
 export const HIST_CAP = 50; // entries in the history, all memories together
 export const OUTSIDE = "(from outside content) "; // marks a fact written after the bot read text somebody else wrote
 export const TEAM = "team"; // the scope of the shared memory; a bot may not take this name (nameError)
@@ -29,6 +29,7 @@ const line = (fact: string, outside: boolean) =>
     .trim()
     .replace(/^[-*]\s+/, "");
 
+type Remembered = { mem: Memory; ok: boolean; msg: string };
 /** Add one fact. Refuses an empty one and a full memory; an identical line is not added twice. */
 export function remember(
   m: Memory,
@@ -36,7 +37,7 @@ export function remember(
   fact: string,
   outside = false,
   now = Date.now(),
-): { mem: Memory; ok: boolean; msg: string } {
+): Remembered {
   if (!fact.replace(/\s+/g, " ").trim())
     return { mem: m, ok: false, msg: "Nothing to remember: fact is empty." };
   const l = line(fact, outside),
@@ -51,13 +52,9 @@ export function remember(
     };
   return { mem: setText(m, scope, next, now), ok: true, msg: "Remembered." };
 }
+type Forgotten = { mem: Memory; n: number };
 /** Remove every line that contains `needle` (any case) from each scope. */
-export function forget(
-  m: Memory,
-  scopes: string[],
-  needle: string,
-  now = Date.now(),
-): { mem: Memory; n: number } {
+export function forget(m: Memory, scopes: string[], needle: string, now = Date.now()): Forgotten {
   const q = needle.trim().toLowerCase();
   let mem = m,
     n = 0;
