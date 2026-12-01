@@ -4,7 +4,8 @@
   "name": "tablins",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
-  "workers_dev": true,
+  // boat lists only the tablins.brnr.dev callback, so sign-in can't work on workers.dev.
+  "workers_dev": false,
   "routes": [{ "pattern": "tablins.brnr.dev", "custom_domain": true }],
   "vars": {
     "BOAT_API_BASE": "https://boat.dev/api/v1",
