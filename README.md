@@ -1,36 +1,76 @@
 # tablins
 
-A team of AI bots that runs in your browser tab. You bring your own model (OpenAI, OpenRouter, Anthropic, xAI, Groq, Mistral, DeepSeek) and your own compute (a boat VM per bot that needs a computer). Apache-2.0. A demo, plus a waitlist for a cloud version.
+A team of AI bots that lives in your browser tab. You bring your own model and your own computer: each bot that needs a
+machine borrows a Linux VM from your [boat](https://boat.dev) account, billed to you. There is no tablins server holding
+your keys or running your bots.
 
-- Bots (Pi, `@earendil-works/pi-ai`) run in the page. Their files and shell are an unkernel Linux that boots on demand and is released when idle.
-- Model keys and sign-ins (one per provider) are encrypted in IndexedDB with a non-extractable WebCrypto key, under a strict CSP. Never sent to us.
-- No Sign in with ChatGPT: OpenAI offers plan sign-in only to local apps (a 127.0.0.1 redirect a web page cannot catch) and to approved partner websites. OpenAI works with an API key. Boat and OpenRouter sign in with a popup and `/auth/callback`.
-- `window.tb.probe(provider)` sends one request with a bogus key to see whether the browser can reach a provider (a readable 401 means CORS is fine).
-- Computers are boat VMs, reached through a stateless Worker (boat's CORS allows only one origin). Sign in with boat is OAuth PKCE.
-- Permissions (allow / ask first / block) are enforced in the tool layer, with approval cards and a needs-you inbox.
+Try it: <https://tablins.baronunreadts.workers.dev>. It's an experiment, so read the limits below first.
 
-## Develop
+## What it does
 
+- A Chief of Staff, a Builder and a Scout, plus bots you make yourself, each with its own chat.
+- Bots run in the page (Pi: `@earendil-works/pi-ai` and `pi-agent-core`). Their own files and shell are an
+  [unkernel](https://www.npmjs.com/package/unkernel) Linux that boots in the tab.
+- When a job needs a real computer, a bot starts a boat VM: it runs commands, serves a site and shares a public link, and
+  searches and reads the web in Chrome on that VM. You watch the desktop in a floating preview and can take it over
+  (for a sign-in, for example).
+- Memory (per bot or shared by the team), skills, and an approvals system: allow, ask first or block, per kind of action.
+- Models: OpenAI, OpenRouter, Anthropic, xAI, Groq, Mistral and DeepSeek, with your key or an OpenRouter sign-in.
+
+## Limits
+
+- **The tab is the server.** Bots only work while the tab is open. Close or reload it and a running task stops. Your chats
+  survive, but there is no background work, no schedules while it's closed, and no email or webhooks.
+- **It isn't zero setup.** You need a model key (or OpenRouter) and a boat account for computers, and boat bills you per
+  minute.
+- **Results depend on the model you bring.** Free models loop and fail at work with many steps.
+- **Computers are slow to start**, about 20 to 30 seconds. Search runs in Chrome on the bot's VM (7 to 11 seconds) and
+  can hit a bot check, so it falls back from DuckDuckGo to Bing.
+- **Public links don't last.** A shared link works until boat stops the VM, about an hour after it started.
+- **It's young.** Your own bots, memory, browser handover and skills have run against the scripted dev model, not much
+  against real ones. GitHub access is built but switched off on the hosted copy.
+- **Browsers:** the live desktop uses `<iframe credentialless>`, so it needs a Chromium browser. Safari and Firefox are
+  untested.
+
+## Security
+
+- Model keys and sign-in tokens are encrypted in IndexedDB with a non-extractable WebCrypto key. They go from your
+  browser to the provider and are never sent to the tablins Worker, except boat and GitHub token exchanges, which pass
+  through it and are not stored.
+- The page runs under a strict CSP with no third-party scripts. This does not protect you from a malicious browser
+  extension, which can read anything the page can.
+- After a bot reads outside content (a web page, an issue, a skill), its next shell command needs your approval. Making
+  a link public, deleting a VM and anything on GitHub ask every time: they can't be set to "always allow". This reduces
+  prompt injection; it does not solve it.
+- The Worker only serves the static app, a waitlist (it keeps a salted hash of your IP, not the IP) and an allowlisted pass-through to
+  boat, whose CORS only admits one origin. It has no model or browser bindings, so visitors can't spend the owner's
+  money.
+
+Found a security problem? Open a [private security advisory](https://github.com/baronunread/tablins/security/advisories/new)
+rather than an issue.
+
+## Local development
+
+You need [Bun](https://bun.sh) 1.4 and, for the dev address, [portless](https://github.com/vercel-labs/portless). The app
+needs a secure context (COOP/COEP and OPFS), which portless provides.
+
+```sh
+bun install                    # also installs the pre-commit hook
+bun scripts/make-dev-vars.ts   # writes .dev.vars; with BOAT_API_KEY set, owner dev mode (your boat key, no sign-in)
+bun run emulate                # the scripted dev model (emulate's AI service), in a second terminal
+bun run build                  # bundles to public/
+portless tablins bun dev.ts    # https://tablins.localhost
+bun run verify                 # format check, lint, typecheck, tests: what CI runs
+bun run cleanup                # delete every VM labelled tablins-dev and check none are left
 ```
-bun install
-bun scripts/make-dev-vars.ts   # writes .dev.vars (gitignored) from ../secrets/boat-api.env, never prints it
-bun build.ts                   # bundles to public/
-EMULATE_BASE=4214 node node_modules/.bin/emulate start --config emulate/emulate.config.ts   # AI + Cloudflare search + browser emulators
-portless tablins bun dev.ts     # https://tablins.local (COOP/COEP + OPFS need a secure context)
-bun scripts/cleanup-vms.ts     # delete every VM labelled tablins-dev and prove none are left
-```
 
-The guest `busybox` (for routines) is not committed: put `busybox-static` (arm64, 1.37) at `public/guest/busybox`.
+Owner dev mode only answers on localhost, but anyone who can reach your dev server can then use your boat key through the
+allowlisted actions, so don't expose it on a shared network.
 
-Development uses emulate only, never a hand-written mock: `emulate/emulators/rules.ts` scripts the MVP scenario (Chief of Staff plans, Builder ships, Try styles, Scout researches). Boat calls are real in owner dev mode (`.dev.vars`, local only; anyone on your LAN can then drive the allowlisted boat actions).
+The guest `busybox` (for routines) isn't committed: put `busybox-static` (arm64, 1.37) at `public/guest/busybox`.
 
-`worker/` is the Cloudflare Worker (pass-through, search/read with caps, waitlist on D1). Not deployed from here.
+`AGENTS.md` has the architecture and the rules for changing the code.
 
-## Notes from building it
+## Licence
 
-- boat's desktop and public pages send no COEP/CORP, so under `require-corp` they only load in `<iframe credentialless>` (Chromium). Verified live; Safari/Firefox support is not tested.
-- Under COOP `same-origin` the sign-in popup has no `window.opener`: the OAuth code returns over a `BroadcastChannel` (`public/auth/callback.js`).
-- Rules in emulate cannot read earlier tool results, so the model never names an id or URL: the `computer` tool resolves "main" or a style name itself, and clamps "copy N times" to what `GET /limits` allows.
-- Desktop URLs and tokens live in memory only. History, VM registry and spend are saved in IndexedDB without secrets.
-- A fresh boat desktop is empty and white. After create the Computer tool writes ~/.config/boat/wallpaper.png (the desktop repaints on change) and opens Chrome on a welcome page, then on the site once a port is hosted (`openOnDesktop` in src/computer.ts).
-- Closing the tab sends `stop` for running VMs (keepalive fetch, best effort); VMs also carry a ~55 min boat ttl.
+Apache-2.0. See [LICENSE](LICENSE).

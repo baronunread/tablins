@@ -15,8 +15,19 @@
     "GITHUB_APP_SLUG": "",
     "LABEL": "tablins",
     // The landing page is on another origin and posts to /api/waitlist.
-    "ALLOWED_ORIGINS": "https://tablins-site.baronunreadts.workers.dev"
+    "ALLOWED_ORIGINS": "https://tablins-site.baronunreadts.workers.dev",
   },
-  "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  "d1_databases": [{ "binding": "DB", "database_name": "tablins-waitlist", "database_id": "4f59d06a-ad88-4729-8f3e-f5bbf8bde930" }]
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tablins-waitlist",
+      "database_id": "4f59d06a-ad88-4729-8f3e-f5bbf8bde930",
+    },
+  ],
 }

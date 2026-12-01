@@ -23,4 +23,9 @@ export const ISO = {
 };
 
 /** Cloudflare Workers static assets `_headers` file with the same headers on every page and file. */
-export const headersFile = () => "/*\n" + Object.entries({ ...ISO, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }).map(([k, v]) => `  ${k}: ${v}`).join("\n") + "\n";
+export const headersFile = () =>
+  "/*\n" +
+  Object.entries({ ...ISO, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" })
+    .map(([k, v]) => `  ${k}: ${v}`)
+    .join("\n") +
+  "\n";

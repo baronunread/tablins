@@ -13,17 +13,47 @@ function KeyForm({ id, onDone }: { id: ProviderId; onDone?: () => void }) {
   const save = async () => {
     const k = key.trim();
     // A light check on how the key starts, never a claim that it works.
-    if (p.keyPrefix && !k.startsWith(p.keyPrefix)) { setMsg(`That doesn't look like a ${p.name} key. They start with ${p.keyPrefix}`); return; }
-    await connectProvider(id, "key", k); setKey(""); setMsg(""); onDone?.();
+    if (p.keyPrefix && !k.startsWith(p.keyPrefix)) {
+      setMsg(`That doesn't look like a ${p.name} key. They start with ${p.keyPrefix}`);
+      return;
+    }
+    await connectProvider(id, "key", k);
+    setKey("");
+    setMsg("");
+    onDone?.();
   };
   return (
     <div className="cform">
-      <form className="fld" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <input className="in" type="password" autoComplete="off" spellCheck={false} placeholder={(p.keyPrefix ?? "") + "…"} aria-label={`${p.name} API key`} value={key} onChange={(e) => setKey(e.target.value)} />
-        <button className="btn pri" disabled={!key.trim()}>Save key</button>
+      <form
+        className="fld"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <input
+          className="in"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={(p.keyPrefix ?? "") + "…"}
+          aria-label={`${p.name} API key`}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button className="btn pri" disabled={!key.trim()}>
+          Save key
+        </button>
       </form>
-      {msg && <div className="err" role="alert">{msg}</div>}
-      <a className="geta" href={p.keyUrl} target="_blank" rel="noopener noreferrer">Get a key<External /></a>
+      {msg && (
+        <div className="err" role="alert">
+          {msg}
+        </div>
+      )}
+      <a className="geta" href={p.keyUrl} target="_blank" rel="noopener noreferrer">
+        Get a key
+        <External />
+      </a>
     </div>
   );
 }
@@ -32,18 +62,35 @@ function OpenRouterSignIn({ onDone }: { onDone?: () => void }) {
   const [pkce, setPkce] = useState<Pkce | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void makePkce().then(setPkce); }, []);
+  useEffect(() => {
+    void makePkce().then(setPkce);
+  }, []);
   const go = () => {
     if (!pkce) return;
-    setErr(""); setBusy(true);
+    setErr("");
+    setBusy(true);
     const w = signInOpenRouter(pkce);
     void makePkce().then(setPkce);
-    w.done.then(async (key) => { await connectProvider("openrouter", "key", key); onDone?.(); }).catch((e) => setErr(String(e?.message ?? e))).finally(() => setBusy(false));
+    w.done
+      .then(async (key) => {
+        await connectProvider("openrouter", "key", key);
+        onDone?.();
+      })
+      .catch((e) => setErr(String(e?.message ?? e)))
+      .finally(() => setBusy(false));
   };
   return (
     <div className="cform">
-      <div className="fld" style={{ alignItems: "center" }}><button className="btn pri" disabled={!pkce || busy} onClick={go}>{busy ? "Waiting for OpenRouter…" : "Sign in with OpenRouter"}</button></div>
-      {err && <div className="err" role="alert">{err}</div>}
+      <div className="fld" style={{ alignItems: "center" }}>
+        <button className="btn pri" disabled={!pkce || busy} onClick={go}>
+          {busy ? "Waiting for OpenRouter…" : "Sign in with OpenRouter"}
+        </button>
+      </div>
+      {err && (
+        <div className="err" role="alert">
+          {err}
+        </div>
+      )}
     </div>
   );
 }
@@ -56,9 +103,15 @@ export function ProviderConnect({ id, onDone }: { id: ProviderId; onDone?: () =>
   return (
     <div className="connect">
       {id === "openrouter" && <OpenRouterSignIn onDone={onDone} />}
-      {signIn && !keyOpen && <button className="linkbtn" onClick={() => setKeyOpen(true)}>or use an API key</button>}
+      {signIn && !keyOpen && (
+        <button className="linkbtn" onClick={() => setKeyOpen(true)}>
+          or use an API key
+        </button>
+      )}
       {(!signIn || keyOpen) && <KeyForm id={id} onDone={onDone} />}
-      <div className="fine" style={{ margin: 0 }}>Kept encrypted in this browser and sent only to {p.name}, never to us.</div>
+      <div className="fine" style={{ margin: 0 }}>
+        Kept encrypted in this browser and sent only to {p.name}, never to us.
+      </div>
     </div>
   );
 }

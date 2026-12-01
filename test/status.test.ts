@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
-import { statusOf, type State } from "../src/store";
+import { get, statusOf, type State, type Status } from "../src/store";
 
-const st = (status: Record<string, any>): State => ({ status, feeds: {} } as any);
+const st = (status: Record<string, Status>): State => ({ ...get(), status, feeds: {} });
 
 test("Chief stops waiting on Builder as soon as Builder is stopped", () => {
-  const waiting = { "Chief of Staff": { state: "working", line: "Waiting on Builder", on: "Builder" }, Builder: { state: "working", line: "Running a command…" } };
+  const waiting = {
+    "Chief of Staff": { state: "working", line: "Waiting on Builder", on: "Builder" },
+    Builder: { state: "working", line: "Running a command…" },
+  } satisfies Record<string, Status>;
   expect(statusOf(st(waiting), "Chief of Staff").line).toBe("Waiting on Builder");
-  const stopped = { ...waiting, Builder: { state: "idle", line: "Stopped" } };
+  const stopped = { ...waiting, Builder: { state: "idle", line: "Stopped" } satisfies Status };
   expect(statusOf(st(stopped), "Chief of Staff").line).toBe("Reading Builder's reply");
   expect(statusOf(st(stopped), "Builder").line).toBe("Stopped");
 });
