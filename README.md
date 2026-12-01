@@ -4,7 +4,7 @@ A team of AI bots that lives in your browser tab. You bring your own model and y
 machine borrows a Linux VM from your [boat](https://boat.dev) account, billed to you. There is no tablins server holding
 your keys or running your bots.
 
-Try it: <https://tablins.baronunreadts.workers.dev>. It's an experiment, so read the limits below first.
+Try it: <https://tablins.brnr.dev>. It's an experiment, so read the limits below first.
 
 ## What it does
 
