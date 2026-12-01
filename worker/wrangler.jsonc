@@ -1,10 +1,11 @@
 {
   // `bun build.ts` then `bunx wrangler deploy -c worker/wrangler.jsonc`: serves public/ and the API on one origin.
-  // Your own copy: create a D1 database, put its id below, apply schema.sql.
+  // Your own copy: create a D1 database, put its id below, apply schema.sql, and change or remove "routes".
   "name": "tablins",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  "routes": [{ "pattern": "tablins.brnr.dev", "custom_domain": true }],
   "vars": {
     "BOAT_API_BASE": "https://boat.dev/api/v1",
     "BOAT_API_BASE_ALT": "https://boat.dev/api/box/v1",
