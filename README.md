@@ -1,16 +1,18 @@
 # tablins
 
 A team of AI bots that lives in your browser tab. You bring your own model and your own computer: each bot that needs a
-machine borrows a Linux VM from your [boat](https://boat.dev) account, billed to you. There is no tablins server holding
-your keys or running your bots.
+machine borrows a Linux VM from your [boat](https://boat.dev) account (boat rents VMs by the minute), billed to you.
+There is no tablins server holding your keys or running your bots.
 
 Try it: <https://tablins.brnr.dev>. It's an experiment, so read the limits below first.
+
+![The Builder has made a bakery site on its own computer and shared a public link; its desktop shows in a floating preview.](docs/screenshot.png)
 
 ## What it does
 
 - A Chief of Staff, a Builder and a Scout, plus bots you make yourself, each with its own chat.
-- Bots run in the page (Pi: `@earendil-works/pi-ai` and `pi-agent-core`). Their own files and shell are an
-  [unkernel](https://www.npmjs.com/package/unkernel) Linux that boots in the tab.
+- Bots run in the page on the [Pi](https://www.npmjs.com/package/@earendil-works/pi-agent-core) agent library. Their
+  own files and shell are an [unkernel](https://www.npmjs.com/package/unkernel) Linux that boots in the tab.
 - When a job needs a real computer, a bot starts a boat VM: it runs commands, serves a site and shares a public link, and
   searches and reads the web in Chrome on that VM. You watch the desktop in a floating preview and can take it over
   (for a sign-in, for example).
@@ -26,7 +28,7 @@ Try it: <https://tablins.brnr.dev>. It's an experiment, so read the limits below
 - **Results depend on the model you bring.** Free models loop and fail at work with many steps.
 - **Computers are slow to start**, about 20 to 30 seconds. Search runs in Chrome on the bot's VM (7 to 11 seconds) and
   can hit a bot check, so it falls back from DuckDuckGo to Bing.
-- **Public links don't last.** A shared link works until boat stops the VM, about an hour after it started.
+- **Public links don't last.** A shared link works until boat stops the VM, about an hour after the bot last woke it.
 - **It's young.** Your own bots, memory, browser handover and skills have run against the scripted dev model, not much
   against real ones. GitHub access is built but switched off on the hosted copy.
 - **Browsers:** the live desktop uses `<iframe credentialless>`, so it needs a Chromium browser. Safari and Firefox are
@@ -42,34 +44,48 @@ Try it: <https://tablins.brnr.dev>. It's an experiment, so read the limits below
 - After a bot reads outside content (a web page, an issue, a skill), its next shell command needs your approval. Making
   a link public, deleting a VM and anything on GitHub ask every time: they can't be set to "always allow". This reduces
   prompt injection; it does not solve it.
-- The Worker only serves the static app, a waitlist (it keeps a salted hash of your IP, not the IP) and an allowlisted pass-through to
-  boat, whose CORS only admits one origin. It has no model or browser bindings, so visitors can't spend the owner's
-  money.
+- The Worker only serves the static app, a waitlist (it keeps a salted hash of your IP, not the IP) and an allowlisted
+  pass-through to boat, which doesn't accept calls straight from other websites. It has no model or browser bindings, so
+  visitors can't spend the owner's money.
 
 Found a security problem? Open a [private security advisory](https://github.com/baronunread/tablins/security/advisories/new)
 rather than an issue.
 
 ## Local development
 
-You need [Bun](https://bun.sh) 1.4 and, for the dev address, [portless](https://github.com/vercel-labs/portless). The app
-needs a secure context (COOP/COEP and OPFS), which portless provides.
+You need [Bun](https://bun.sh) 1.4.
 
 ```sh
 bun install                    # also installs the pre-commit hook
 bun scripts/make-dev-vars.ts   # writes .dev.vars; with BOAT_API_KEY set, owner dev mode (your boat key, no sign-in)
 bun run emulate                # the scripted dev model (emulate's AI service), in a second terminal
 bun run build                  # bundles to public/
-portless tablins bun dev.ts    # https://tablins.localhost
+bun run dev                    # http://localhost:8841
 bun run verify                 # format check, lint, typecheck, tests: what CI runs
 bun run cleanup                # delete every VM labelled tablins-dev and check none are left
 ```
 
-Owner dev mode only answers on localhost, but anyone who can reach your dev server can then use your boat key through the
-allowlisted actions, so don't expose it on a shared network.
+Open the app at `localhost` exactly: it's a secure context (the app needs COOP/COEP and OPFS), and owner dev mode
+only answers there. Anyone who can reach your dev server can still use your boat key through the allowlisted actions,
+so don't expose it on a shared network.
 
 The guest `busybox` (for routines) isn't committed: put `busybox-static` (arm64, 1.37) at `public/guest/busybox`.
 
 `AGENTS.md` has the architecture and the rules for changing the code.
+
+## Run your own copy
+
+The app and its Worker deploy to your own Cloudflare account.
+
+- Create an OAuth app in boat with the callback `https://<your domain>/auth/callback`, and put its client id in
+  `BOAT_CLIENT_ID` in `worker/wrangler.jsonc`.
+- Create the waitlist database: `bunx wrangler d1 create tablins-waitlist`, put its id in `wrangler.jsonc`, then
+  `bunx wrangler d1 execute tablins-waitlist --remote --file worker/schema.sql -c worker/wrangler.jsonc`.
+- Set the salt for IP hashes: `bunx wrangler secret put IP_SALT -c worker/wrangler.jsonc`.
+- Change `routes` to your domain (or remove it and set `workers_dev` to `true`).
+- Optional: GitHub access needs a GitHub App (`GITHUB_CLIENT_ID`, `GITHUB_APP_SLUG`, and the `GITHUB_CLIENT_SECRET`
+  secret). It stays off until all three are set.
+- `bun run deploy`.
 
 ## Licence
 
