@@ -39,8 +39,16 @@ async function masterKey(db: IDBDatabase): Promise<CryptoKey> {
   }
   return k;
 }
-export async function saveCred(provider: string, kind: CredKind, secret: string) {
+// Keys the user chose not to remember: this tab's memory only, gone on reload.
+const memoryOnly = new Map<string, string>();
+export async function saveCred(provider: string, kind: CredKind, secret: string, remember = true) {
   const db = await open();
+  if (!remember) {
+    memoryOnly.set(provider, secret);
+    await tx(db, "keys", "readwrite", (s) => s.delete(provider));
+    return;
+  }
+  memoryOnly.delete(provider);
   const k = await masterKey(db);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt(
@@ -53,6 +61,8 @@ export async function saveCred(provider: string, kind: CredKind, secret: string)
 export async function loadCred(
   provider: string,
 ): Promise<{ kind: CredKind; secret: string } | null> {
+  const held = memoryOnly.get(provider);
+  if (held) return { kind: "key", secret: held };
   const db = await open();
   const k = await masterKey(db);
   const rec = await tx<any>(db, "keys", "readonly", (s) => s.get(provider));
@@ -76,7 +86,8 @@ export async function listCreds(): Promise<Record<string, CredKind>> {
     .array(z.string())
     .parse(await tx<IDBValidKey[]>(db, "keys", "readonly", (s) => s.getAllKeys()));
   const recs = await tx<any[]>(db, "keys", "readonly", (s) => s.getAll());
-  return Object.fromEntries(names.flatMap((k, i) => (isKey(recs[i]) ? [[k, "key" as const]] : [])));
+  const saved = names.flatMap((k, i) => (isKey(recs[i]) ? [[k, "key" as const]] : []));
+  return Object.fromEntries([...saved, ...[...memoryOnly.keys()].map((k) => [k, "key" as const])]);
 }
 /** Other secrets this browser keeps (the boat refresh token), encrypted like the keys and never listed as a provider. */
 export async function saveSecret(name: string, secret: string) {
@@ -105,10 +116,12 @@ export async function deleteSecret(name: string) {
 }
 /** Removes one provider's credential only; the master key stays for the others. */
 export async function deleteCred(provider: string) {
+  memoryOnly.delete(provider);
   const db = await open();
   await tx(db, "keys", "readwrite", (s) => s.delete(provider));
 }
 export async function forgetKeys() {
+  memoryOnly.clear();
   const db = await open();
   await tx(db, "keys", "readwrite", (s) => s.clear());
   await tx(db, "crypto", "readwrite", (s) => s.clear());
