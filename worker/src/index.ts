@@ -1,8 +1,10 @@
-// tablins Worker: the app's static files, a stateless allowlisted pass-through to boat, the boat and GitHub sign-in helpers,
-// and the waitlist. Nothing here spends the owner's money on a visitor's behalf: no model calls, no search, no page reading
-// (bots search and read in Chrome on the user's own boat computer).
-// The caller's bearer token is forwarded to boat and forgotten. Nothing here logs a token or a URL that carries one.
-/* eslint-disable @typescript-eslint/no-explicit-any */
+// tablins Worker: static files, an allowlisted stateless pass-through to boat, sign-in helpers and the waitlist.
+// Nothing here spends the owner's money on a visitor's behalf: no model calls, no search, no page reading.
+// The caller's bearer token is forwarded to boat and forgotten; nothing logs a token or a URL that carries one.
+import { z } from "zod";
+
+type Json = z.infer<ReturnType<typeof z.json>>;
+
 export interface Env {
   DB: D1Database;
   BOAT_API_BASE: string;
@@ -12,18 +14,17 @@ export interface Env {
   BOAT_CLIENT_ID?: string;
   GITHUB_CLIENT_ID?: string; // the tablins GitHub App (user-to-server tokens); empty = GitHub off
   GITHUB_APP_SLUG?: string;
-  GITHUB_CLIENT_SECRET?: string; // secret: only for the code exchange and refresh, never sent to the browser // empty: Sign in with boat shows "not switched on"
-  LABEL: string; // label put on every VM, e.g. "tablins" (dev: "tablins-dev")
-  ALLOWED_ORIGINS?: string; // comma separated exact origins, only needed when the page is served from elsewhere
+  GITHUB_CLIENT_SECRET?: string; // secret: only for the code exchange and refresh, never sent to the browser
+  LABEL: string;
+  ALLOWED_ORIGINS?: string; // comma separated exact origins
   DEV_OWNER?: string; // local dev only: "1" lets calls without a bearer use BOAT_API_KEY
-  BOAT_API_KEY?: string; // owner key, only ever set by .dev.vars for local dev
+  BOAT_API_KEY?: string;
   IP_SALT?: string;
   DEV_MODEL?: string; // local dev only: "1" tells the page the AI emulator is available
 }
 
 const ID = /^bx_[a-z0-9]{8}$/;
 const MAX_TTL = 3600;
-const SIZES = ["small", "default"];
 const SCOPES =
   "sandbox.create sandbox.read sandbox.delete-own sandbox.fork sandbox.stop sandbox.resume exec host desktop";
 const ISSUER = "https://boat.dev";
@@ -32,7 +33,7 @@ const BOAT_TIMEOUT_MS = 25000;
 // Owner dev mode (the owner's boat key, no sign-in) only ever answers on the developer's own machine.
 const isLocal = (request: Request) =>
   /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(request.url).hostname);
-function corsHeaders(request: Request, env: Env): Record<string, string> {
+function corsHeaders(request: Request, env: Env) {
   // The landing site may only call the waitlist; everything else is same-origin.
   if (new URL(request.url).pathname !== "/api/waitlist") return { vary: "origin" };
   const o = request.headers.get("origin") || "";
@@ -42,17 +43,19 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
       .split(",")
       .map((s) => s.trim())
       .includes(o);
-  return ok
-    ? {
-        "access-control-allow-origin": o,
-        "access-control-allow-headers": "authorization, content-type",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
-        "access-control-max-age": "600",
-        vary: "origin",
-      }
-    : { vary: "origin" };
+  return Object.fromEntries(
+    ok
+      ? [
+          ["access-control-allow-origin", o],
+          ["access-control-allow-headers", "authorization, content-type"],
+          ["access-control-allow-methods", "GET, POST, OPTIONS"],
+          ["access-control-max-age", "600"],
+          ["vary", "origin"],
+        ]
+      : [["vary", "origin"]],
+  );
 }
-const json = (body: unknown, status: number, h: Record<string, string> = {}) =>
+const json = (body: Json, status: number, h: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -65,6 +68,7 @@ const json = (body: unknown, status: number, h: Record<string, string> = {}) =>
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // fetch() in Workers does not always honour AbortSignal: race it against a timer.
 const withTimeout = <T>(p: Promise<T>, ms: number) =>
+  // SAFETY: the timer arm only ever rejects, so the race settles with p's own value, Awaited<T>, which is T for a Promise<T>.
   Promise.race([
     p,
     sleep(ms).then(() => {
@@ -73,8 +77,8 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
   ]) as Promise<T>;
 
 type Auth = { token: string; owner: boolean };
-function auth(request: Request, env: Env): Auth | { err: [any, number] } {
-  const m = /^Bearer ([A-Za-z0-9._~+\/=-]{8,4096})$/.exec(
+function auth(request: Request, env: Env): Auth | { err: [Json, number] } {
+  const m = /^Bearer ([A-Za-z0-9._~+/=-]{8,4096})$/.exec(
     request.headers.get("authorization") || "",
   );
   if (m) return { token: m[1]!, owner: false };
@@ -83,47 +87,55 @@ function auth(request: Request, env: Env): Auth | { err: [any, number] } {
   return { err: [{ error: "unauthorized", message: "Sign in with boat first." }, 401] };
 }
 
+const BoatErrorFields = z.object({
+  error: z.json().optional(),
+  code: z.json().optional(),
+  message: z.json().optional(),
+});
+
 async function boatCall(
   env: Env,
   a: Auth,
   method: string,
   path: string,
-  body?: unknown,
+  body?: Json,
   extra: Record<string, string> = {},
 ) {
+  const headers = new Headers({ authorization: "Bearer " + a.token });
+  if (body !== undefined) headers.set("content-type", "application/json");
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   const once = async (base: string) => {
     const res = await withTimeout(
       fetch(base + path, {
         method,
-        headers: {
-          authorization: "Bearer " + a.token,
-          ...(body !== undefined ? { "content-type": "application/json" } : {}),
-          ...extra,
-        },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
       BOAT_TIMEOUT_MS,
     );
     const text = await res.text();
-    let data: any;
+    let data: Json;
     try {
       data = JSON.parse(text);
     } catch {
       data = { error: "bad_response" };
     }
     // Failed boat calls are logged (status and boat's error fields only, never the token) so `wrangler tail` shows why.
-    if (res.status >= 400)
+    if (res.status >= 400) {
+      const fields = BoatErrorFields.safeParse(data).data;
       console.log(
         "boat",
         method,
         path.split("?")[0],
         base.endsWith("/box/v1") ? "box" : "v1",
         res.status,
-        JSON.stringify({ error: data?.error, code: data?.code, message: data?.message }).slice(
-          0,
-          300,
-        ),
+        JSON.stringify({
+          error: fields?.error,
+          code: fields?.code,
+          message: fields?.message,
+        }).slice(0, 300),
       );
+    }
     return { status: res.status, data };
   };
   const first = await once(env.BOAT_API_BASE);
@@ -134,29 +146,66 @@ async function boatCall(
   return first;
 }
 
+// Each field is coerced the way the allowlisted call needs it, so nothing unvetted reaches boat.
+const text = z.string().catch("");
+
+const BoatBody = z.object({
+  id: z.string().catch(""),
+  type: z.enum(["small", "default"]).catch("small"),
+  ttlSeconds: z
+    .json()
+    .optional()
+    .transform((v) => Math.min(Math.max(Number(v) || 1800, 60), MAX_TTL)),
+  port: z
+    .json()
+    .optional()
+    .transform((v) => Math.min(Math.max(Number(v) | 0, 1024), 65535)),
+  public: z.boolean().catch(false),
+  localhost: z.boolean().catch(false),
+  title: text.transform((v) => (v || "tablins").slice(0, 60)),
+  theme: z.enum(["light", "dark"]).catch("dark"),
+  command: text.transform((v) => v.slice(0, 100000)),
+  timeoutSeconds: z
+    .json()
+    .optional()
+    .transform((v) => Math.min(Math.max(Number(v) || 30, 1), 300)),
+  path: text,
+  encoding: z.enum(["utf8", "base64"]).catch("base64"),
+});
+type BoatBody = z.infer<typeof BoatBody>;
+
+const Sandbox = z
+  .object({
+    labels: z.object({ project: z.string().optional() }).optional(),
+    state: z.string().optional(),
+  })
+  .loose();
+
 // The allowlist. Each action maps to ONE boat call; body fields are picked, never forwarded blindly.
-async function boatAction(action: string, b: any, env: Env, a: Auth) {
+async function boatAction(action: string, b: BoatBody, env: Env, a: Auth) {
   const label = env.LABEL || "tablins";
-  const id = typeof b.id === "string" ? b.id : "";
+  const id = b.id;
   const needId = () => (ID.test(id) ? null : { status: 400, data: { error: "bad_id" } });
-  const ttl = (v: any) => Math.min(Math.max(Number(v) || 1800, 60), MAX_TTL);
-  const size = (v: any) => (SIZES.includes(v) ? v : "small");
-  const call = (m: string, p: string, body?: unknown, x?: Record<string, string>) =>
+  const call = (m: string, p: string, body?: Json, x?: Record<string, string>) =>
     boatCall(env, a, m, p, body, x);
   switch (action) {
     case "create":
       return call("POST", "/sandboxes", {
-        type: size(b.type),
-        ttlSeconds: ttl(b.ttlSeconds),
+        type: b.type,
+        ttlSeconds: b.ttlSeconds,
         labels: { project: label },
       });
     case "list": {
       // boat's list is not filtered by label: keep only ours.
       const r = await call("GET", "/sandboxes?limit=200");
       if (r.status !== 200) return r;
-      const sandboxes = (r.data?.sandboxes ?? []).filter(
-        (s: any) => s?.labels?.project === label && s.state !== "deleted",
-      );
+      const listed =
+        z.object({ sandboxes: z.array(z.json()).catch([]) }).safeParse(r.data).data?.sandboxes ??
+        [];
+      const sandboxes = listed.filter((s) => {
+        const sb = Sandbox.safeParse(s).data;
+        return sb?.labels?.project === label && sb.state !== "deleted";
+      });
       return { status: 200, data: { sandboxes } };
     }
     case "limits":
@@ -167,8 +216,8 @@ async function boatAction(action: string, b: any, env: Env, a: Auth) {
       return (
         needId() ||
         call("POST", `/sandboxes/${id}/fork`, {
-          type: size(b.type),
-          ttlSeconds: ttl(b.ttlSeconds),
+          type: b.type,
+          ttlSeconds: b.ttlSeconds,
           labels: { project: label },
         })
       );
@@ -176,23 +225,20 @@ async function boatAction(action: string, b: any, env: Env, a: Auth) {
       return (
         needId() ||
         call("POST", `/sandboxes/${id}/host`, {
-          port: Math.min(Math.max(Number(b.port) | 0, 1024), 65535),
-          public: b.public === true,
-          localhost: b.localhost === true,
-          title: String(b.title || "tablins").slice(0, 60),
+          port: b.port,
+          public: b.public,
+          localhost: b.localhost,
+          title: b.title,
         })
       );
     case "desktop":
-      return (
-        needId() ||
-        call("POST", `/sandboxes/${id}/desktop?theme=${b.theme === "light" ? "light" : "dark"}`, {})
-      );
+      return needId() || call("POST", `/sandboxes/${id}/desktop?theme=${b.theme}`, {});
     case "commands":
       return (
         needId() ||
         call("POST", `/sandboxes/${id}/commands`, {
-          command: String(b.command || "").slice(0, 100000),
-          timeoutSeconds: Math.min(Math.max(Number(b.timeoutSeconds) || 30, 1), 300),
+          command: b.command,
+          timeoutSeconds: b.timeoutSeconds,
         })
       );
     case "read": // file read (<= 5 MiB); base64 for binary such as screenshots
@@ -200,13 +246,13 @@ async function boatAction(action: string, b: any, env: Env, a: Auth) {
         needId() ||
         call(
           "GET",
-          `/sandboxes/${id}/files?path=${encodeURIComponent(String(b.path || ""))}&encoding=${b.encoding === "utf8" ? "utf8" : "base64"}`,
+          `/sandboxes/${id}/files?path=${encodeURIComponent(b.path)}&encoding=${b.encoding}`,
         )
       );
     case "stop":
       return needId() || call("POST", `/sandboxes/${id}/stop`, {});
     case "resume":
-      return needId() || call("POST", `/sandboxes/${id}/resume`, { ttlSeconds: ttl(b.ttlSeconds) });
+      return needId() || call("POST", `/sandboxes/${id}/resume`, { ttlSeconds: b.ttlSeconds });
     case "delete":
       return (
         needId() || call("DELETE", "/sandboxes/" + id, undefined, { "x-ascii-confirm-delete": id })
@@ -230,19 +276,31 @@ async function ipHashOf(request: Request, env: Env) {
   return (await sha256((env.IP_SALT || "tablins") + ip)).slice(0, 32);
 }
 
-async function waitlist(request: Request, env: Env, h: Record<string, string>) {
-  let b: any;
+const bounded = (min: number, max: number) =>
+  z.string().min(min).max(max).optional().catch(undefined);
+
+// A body that is not valid JSON is null; any other JSON is returned as is for the caller's schema.
+async function readJson(request: Request): Promise<{ value: Json } | null> {
   try {
-    b = await request.json();
+    return { value: await request.json() };
   } catch {
-    return json({ error: "bad_json" }, 400, h);
+    return null;
   }
-  const email = String(b?.email || "")
-    .trim()
-    .toLowerCase();
+}
+
+const WaitlistBody = z.object({
+  email: text.transform((v) => v.trim().toLowerCase()),
+  use: z.string().optional().catch(undefined),
+});
+
+async function waitlist(request: Request, env: Env, h: Record<string, string>) {
+  const raw = await readJson(request);
+  if (!raw) return json({ error: "bad_json" }, 400, h);
+  const b = WaitlistBody.safeParse(raw.value).data ?? { email: "", use: undefined };
+  const email = b.email;
   if (email.length > 254 || !EMAIL.test(email))
     return json({ error: "bad_email", message: "That email does not look right." }, 400, h);
-  const use = typeof b?.use === "string" ? b.use.trim().slice(0, 500) : null;
+  const use = b.use === undefined ? null : b.use.trim().slice(0, 500);
   const ipHash = await ipHashOf(request, env);
   const now = Math.floor(Date.now() / 1000);
   // At most 5 attempts per IP per hour; the attempts table keeps only salted hashes.
@@ -271,6 +329,23 @@ function originOf(request: Request) {
   const local = /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.)/.test(u.hostname);
   return (local ? u.protocol : "https:") + "//" + u.host;
 }
+const TokenBody = z.object({
+  revoke: bounded(8, 4096),
+  refresh_token: bounded(8, 4096),
+  code: z.string().max(2048).optional().catch(undefined),
+  verifier: bounded(43, 128),
+});
+
+const TokenReply = z.object({
+  error: z.json().optional(),
+  error_description: z.json().optional(),
+  access_token: z.json().optional(),
+  refresh_token: z.json().optional(),
+  expires_in: z.json().optional(),
+  scope: z.json().optional(),
+  refresh_token_expires_in: z.json().optional(),
+});
+
 async function handleToken(request: Request, env: Env, h: Record<string, string>) {
   if (!env.BOAT_CLIENT_ID)
     return json(
@@ -278,14 +353,11 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
       503,
       h,
     );
-  let b: any;
-  try {
-    b = await request.json();
-  } catch {
-    return json({ error: "bad_request" }, 400, h);
-  }
+  const raw = await readJson(request);
+  if (!raw) return json({ error: "bad_request" }, 400, h);
+  const b = TokenBody.safeParse(raw.value).data ?? {};
   // Sign-out: revoke the refresh token at boat. Best effort, nothing to return.
-  if (typeof b?.revoke === "string" && b.revoke.length >= 8 && b.revoke.length <= 4096) {
+  if (b.revoke !== undefined) {
     await withTimeout(
       fetch(env.BOAT_TOKEN_URL.replace(/\/token$/, "/revoke"), {
         method: "POST",
@@ -297,35 +369,22 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
     return json({ ok: true }, 200, h);
   }
   // Two grants: the sign-in code (with its PKCE verifier), or a refresh token the browser kept. Nothing is stored here.
-  const refresh =
-    typeof b?.refresh_token === "string" &&
-    b.refresh_token.length >= 8 &&
-    b.refresh_token.length <= 4096
-      ? b.refresh_token
-      : null;
-  if (
-    !refresh &&
-    (!b ||
-      typeof b.code !== "string" ||
-      typeof b.verifier !== "string" ||
-      b.code.length > 2048 ||
-      b.verifier.length < 43 ||
-      b.verifier.length > 128)
-  )
-    return json({ error: "bad_request" }, 400, h);
-  const form = refresh
-    ? new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refresh,
-        client_id: env.BOAT_CLIENT_ID,
-      })
-    : new URLSearchParams({
-        grant_type: "authorization_code",
-        code: b.code,
-        code_verifier: b.verifier,
-        client_id: env.BOAT_CLIENT_ID,
-        redirect_uri: originOf(request) + "/auth/callback",
-      });
+  let form: URLSearchParams;
+  if (b.refresh_token !== undefined)
+    form = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: b.refresh_token,
+      client_id: env.BOAT_CLIENT_ID,
+    });
+  else if (b.code !== undefined && b.verifier !== undefined)
+    form = new URLSearchParams({
+      grant_type: "authorization_code",
+      code: b.code,
+      code_verifier: b.verifier,
+      client_id: env.BOAT_CLIENT_ID,
+      redirect_uri: originOf(request) + "/auth/callback",
+    });
+  else return json({ error: "bad_request" }, 400, h);
   let res: Response;
   try {
     res = await withTimeout(
@@ -342,15 +401,15 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
   } catch {
     return json({ error: "boat_timeout", message: "boat did not answer in time." }, 504, h);
   }
-  let d: any = null;
+  let d: z.infer<typeof TokenReply> = {};
   try {
-    d = JSON.parse(await res.text());
+    d = TokenReply.safeParse(JSON.parse(await res.text())).data ?? {};
   } catch {}
-  if (res.status >= 400 || !d?.access_token)
+  if (res.status >= 400 || !d.access_token)
     return json(
       {
-        error: d?.error || "token_failed",
-        message: d?.error_description || "boat refused the sign-in.",
+        error: d.error || "token_failed",
+        message: d.error_description || "boat refused the sign-in.",
       },
       res.status >= 400 ? res.status : 502,
       h,
@@ -369,19 +428,21 @@ async function handleToken(request: Request, env: Env, h: Record<string, string>
 }
 
 // --- GitHub App sign-in (user-to-server). The browser keeps the tokens; this only adds the client secret GitHub requires. ---
+const GithubTokenBody = z.object({
+  revoke: bounded(8, 512),
+  refresh_token: bounded(8, 512),
+  code: bounded(4, 512),
+  verifier: bounded(43, 128),
+});
+
 async function handleGithubToken(request: Request, env: Env, h: Record<string, string>) {
   if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
     return json({ error: "not_configured", message: "GitHub is not switched on yet." }, 503, h);
-  let b: any;
-  try {
-    b = await request.json();
-  } catch {
-    return json({ error: "bad_request" }, 400, h);
-  }
-  const str = (v: unknown, min: number, max: number) =>
-    typeof v === "string" && v.length >= min && v.length <= max ? v : null;
+  const raw = await readJson(request);
+  if (!raw) return json({ error: "bad_request" }, 400, h);
+  const b = GithubTokenBody.safeParse(raw.value).data ?? {};
   // Sign-out: revoke the whole grant (all of this user's tokens for the app). Best effort.
-  const revoke = str(b?.revoke, 8, 512);
+  const revoke = b.revoke;
   if (revoke) {
     await withTimeout(
       fetch(`https://api.github.com/applications/${env.GITHUB_CLIENT_ID}/grant`, {
@@ -398,9 +459,7 @@ async function handleGithubToken(request: Request, env: Env, h: Record<string, s
     ).catch(() => {});
     return json({ ok: true }, 200, h);
   }
-  const refresh = str(b?.refresh_token, 8, 512),
-    code = str(b?.code, 4, 512),
-    verifier = str(b?.verifier, 43, 128);
+  const { refresh_token: refresh, code, verifier } = b;
   if (!refresh && !code) return json({ error: "bad_request" }, 400, h);
   const form = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID,
@@ -431,13 +490,13 @@ async function handleGithubToken(request: Request, env: Env, h: Record<string, s
   } catch {
     return json({ error: "github_timeout", message: "GitHub did not answer in time." }, 504, h);
   }
-  const d: any = await res.json().catch(() => null);
+  const d = TokenReply.safeParse(await res.json().catch(() => null)).data ?? {};
   // GitHub answers 200 with {error} for a bad code or refresh token.
-  if (!res.ok || !d?.access_token)
+  if (!res.ok || !d.access_token)
     return json(
       {
-        error: d?.error || "token_failed",
-        message: d?.error_description || "GitHub refused the sign-in.",
+        error: d.error || "token_failed",
+        message: d.error_description || "GitHub refused the sign-in.",
       },
       400,
       h,
@@ -492,11 +551,8 @@ export default {
       if (!post) return json({ error: "method" }, 405, h);
       const a = auth(request, env);
       if ("err" in a) return json(a.err[0], a.err[1], h);
-      let body: any = {};
-      try {
-        body = await request.json();
-      } catch {}
-      if (!body || typeof body !== "object") body = {};
+      const raw = await readJson(request);
+      const body = BoatBody.safeParse(raw?.value).data ?? BoatBody.parse({});
       let r;
       try {
         r = await boatAction(m[1]!, body, env, a);
