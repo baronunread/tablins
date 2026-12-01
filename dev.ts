@@ -10,18 +10,34 @@ const BASE = Number(process.env.EMULATE_BASE ?? 4214);
 const EMULATE = `http://127.0.0.1:${BASE}`;
 
 const vars: Record<string, string> = {};
-for (const line of (await Bun.file(".dev.vars").text().catch(() => "")).split("\n")) { const m = /^([A-Z_]+)=(.*)$/.exec(line.trim()); if (m) vars[m[1]!] = m[2]!; }
+for (const line of (
+  await Bun.file(".dev.vars")
+    .text()
+    .catch(() => "")
+).split("\n")) {
+  const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
+  if (m) vars[m[1]!] = m[2]!;
+}
 
 // D1 stand-in over bun:sqlite, schema from worker/schema.sql.
 const db = new Database(".run/dev.db", { create: true });
 db.exec(await Bun.file("worker/schema.sql").text());
 const d1 = {
   prepare(sql: string) {
-    return { bind: (...a: any[]) => ({
-      async run() { db.query(sql).run(...a); return {}; },
-      async first() { return db.query(sql).get(...a) ?? null; },
-      async all() { return { results: db.query(sql).all(...a) }; },
-    }) };
+    return {
+      bind: (...a: any[]) => ({
+        async run() {
+          db.query(sql).run(...a);
+          return {};
+        },
+        async first() {
+          return db.query(sql).get(...a) ?? null;
+        },
+        async all() {
+          return { results: db.query(sql).all(...a) };
+        },
+      }),
+    };
   },
 };
 const env = {
@@ -34,7 +50,6 @@ const env = {
   BOAT_CLIENT_ID: vars.BOAT_CLIENT_ID ?? "",
 };
 
-
 const s = Bun.serve({
   hostname: "127.0.0.1",
   port: PORT,
@@ -44,13 +59,32 @@ const s = Bun.serve({
     if (u.pathname.startsWith("/api/")) return (worker as any).fetch(req, env);
     if (u.pathname.startsWith("/ai/")) {
       const h = new Headers(req.headers);
-      for (const k of ["origin", "host", "referer", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"]) h.delete(k);
-      const r = await fetch(EMULATE + u.pathname.slice(3) + u.search, { method: req.method, headers: h, body: req.method === "GET" ? undefined : req.body, duplex: "half" } as any);
+      for (const k of [
+        "origin",
+        "host",
+        "referer",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+      ])
+        h.delete(k);
+      const r = await fetch(EMULATE + u.pathname.slice(3) + u.search, {
+        method: req.method,
+        headers: h,
+        body: req.method === "GET" ? undefined : req.body,
+        duplex: "half",
+      } as any);
       return new Response(r.body, { status: r.status, headers: r.headers });
     }
-    const path = u.pathname === "/" ? "/index.html" : u.pathname === "/auth/callback" ? "/auth/callback.html" : u.pathname;
+    const path =
+      u.pathname === "/"
+        ? "/index.html"
+        : u.pathname === "/auth/callback"
+          ? "/auth/callback.html"
+          : u.pathname;
     const f = Bun.file("public" + path);
-    if (path.includes("..") || !(await f.exists())) return new Response("not found", { status: 404 });
+    if (path.includes("..") || !(await f.exists()))
+      return new Response("not found", { status: 404 });
     return new Response(f, { headers: { ...ISO, "cache-control": "no-store" } });
   },
 });

@@ -1,1 +1,15 @@
-{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "jsx": "react-jsx", "strict": true, "skipLibCheck": true, "noEmit": true, "types": ["bun", "@cloudflare/workers-types"], "allowImportingTsExtensions": true, "lib": ["ES2023", "DOM", "DOM.Iterable"] }, "include": ["src", "worker/src", "dev.ts", "scripts", "emulate"] }
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["bun", "@cloudflare/workers-types"],
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src", "worker/src", "dev.ts", "scripts", "emulate"]
+}

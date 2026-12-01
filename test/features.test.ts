@@ -2,28 +2,70 @@ import { expect, test } from "bun:test";
 import { HIST_CAP, MEM_CAP, forget, memoryBlock, remember, setText } from "../src/memory";
 import { MAX_SKILLS, install, parseSkill, parseSkillInput, skillsBlock } from "../src/skills";
 import { mention, nameError } from "../src/bots";
-import { createBot, get, pushFeed, removeState, renameState, set, statusOf, type Memory, type State } from "../src/store";
+import {
+  createBot,
+  get,
+  pushFeed,
+  removeState,
+  renameState,
+  set,
+  statusOf,
+  type Memory,
+  type State,
+} from "../src/store";
 import { denyAll, endHandover, waitForHandover } from "../src/perms";
 
 const empty = (): Memory => ({ team: "", bots: {}, history: [] });
 
 test("skill input: folder URL, repo URL, owner/repo, npx lines", () => {
-  expect(parseSkillInput("https://github.com/anthropics/skills/tree/main/skills/pdf")).toEqual({ owner: "anthropics", repo: "skills", branch: "main", path: "skills/pdf" });
-  expect(parseSkillInput("https://github.com/anthropics/skills/")).toEqual({ owner: "anthropics", repo: "skills" });
-  expect(parseSkillInput("https://github.com/anthropics/skills.git")).toEqual({ owner: "anthropics", repo: "skills" });
+  expect(parseSkillInput("https://github.com/anthropics/skills/tree/main/skills/pdf")).toEqual({
+    owner: "anthropics",
+    repo: "skills",
+    branch: "main",
+    path: "skills/pdf",
+  });
+  expect(parseSkillInput("https://github.com/anthropics/skills/")).toEqual({
+    owner: "anthropics",
+    repo: "skills",
+  });
+  expect(parseSkillInput("https://github.com/anthropics/skills.git")).toEqual({
+    owner: "anthropics",
+    repo: "skills",
+  });
   expect(parseSkillInput("anthropics/skills")).toEqual({ owner: "anthropics", repo: "skills" });
-  expect(parseSkillInput("https://github.com/o/r/tree/dev")).toEqual({ owner: "o", repo: "r", branch: "dev" });
-  expect(parseSkillInput("https://github.com/o/r/blob/main/skills/pdf/SKILL.md")).toEqual({ owner: "o", repo: "r", branch: "main", path: "skills/pdf" });
-  expect(parseSkillInput("npx skills add anthropics/skills --skill pdf")).toEqual({ owner: "anthropics", repo: "skills", skill: "pdf" });
-  expect(parseSkillInput("npx skills add https://github.com/anthropics/skills --skill pdf")).toEqual({ owner: "anthropics", repo: "skills", skill: "pdf" });
-  expect(parseSkillInput("npx skills@latest add o/r -s=x")).toEqual({ owner: "o", repo: "r", skill: "x" });
+  expect(parseSkillInput("https://github.com/o/r/tree/dev")).toEqual({
+    owner: "o",
+    repo: "r",
+    branch: "dev",
+  });
+  expect(parseSkillInput("https://github.com/o/r/blob/main/skills/pdf/SKILL.md")).toEqual({
+    owner: "o",
+    repo: "r",
+    branch: "main",
+    path: "skills/pdf",
+  });
+  expect(parseSkillInput("npx skills add anthropics/skills --skill pdf")).toEqual({
+    owner: "anthropics",
+    repo: "skills",
+    skill: "pdf",
+  });
+  expect(
+    parseSkillInput("npx skills add https://github.com/anthropics/skills --skill pdf"),
+  ).toEqual({ owner: "anthropics", repo: "skills", skill: "pdf" });
+  expect(parseSkillInput("npx skills@latest add o/r -s=x")).toEqual({
+    owner: "o",
+    repo: "r",
+    skill: "x",
+  });
   expect(parseSkillInput("https://evil.example/o/r")).toBeNull();
   expect(parseSkillInput("rm -rf /")).toBeNull();
   expect(parseSkillInput("https://github.com/o/r/tree/main/../x")).toBeNull();
 });
 
 test("frontmatter: quotes, folded blocks, CRLF, missing name", () => {
-  const p = parseSkill('---\nname: pdf\ndescription: "Read and fill PDFs"\nlicense: MIT\n---\n\n# PDF\nDo it.\n');
+  const p = parseSkill(
+    '---\nname: pdf\ndescription: "Read and fill PDFs"\nlicense: MIT\n---\n\n# PDF\nDo it.\n',
+  );
   expect(p).toEqual({ name: "pdf", description: "Read and fill PDFs", body: "# PDF\nDo it." });
   const f = parseSkill("---\r\nname: x\r\ndescription: >\r\n  one\r\n  two\r\n---\r\nbody");
   expect(f?.description).toBe("one two");
@@ -73,19 +115,41 @@ test("forget removes matching lines from every scope; history is capped", () => 
   let h = empty();
   for (let i = 0; i < HIST_CAP + 10; i++) h = setText(h, "team", "v" + i);
   expect(h.history.length).toBe(HIST_CAP);
-  expect(memoryBlock({ team: "t", bots: { X: "m" }, history: [] }, "X")).toBe("\n\nWhat you remember (yours):\nm\n\nTeam memory (shared by all bots):\nt");
+  expect(memoryBlock({ team: "t", bots: { X: "m" }, history: [] }, "X")).toBe(
+    "\n\nWhat you remember (yours):\nm\n\nTeam memory (shared by all bots):\nt",
+  );
   expect(memoryBlock(empty(), "X")).toBe("");
 });
 
 test("renaming a bot moves every key it lives under", () => {
   const s = {
     custom: [{ name: "New bot 1", job: "j", tools: [], named: false }],
-    feeds: { "New bot 1": [{ id: "1", at: 0, bot: "New bot 1", kind: "note", text: "hi" }], Chief: [{ id: "2", at: 0, bot: "Chief", kind: "handoff", from: "Chief", to: "New bot 1", task: "t" }] },
-    status: { "New bot 1": { state: "idle", line: "x" }, Chief: { state: "working", line: "Waiting", on: "New bot 1" } },
+    feeds: {
+      "New bot 1": [{ id: "1", at: 0, bot: "New bot 1", kind: "note", text: "hi" }],
+      Chief: [
+        {
+          id: "2",
+          at: 0,
+          bot: "Chief",
+          kind: "handoff",
+          from: "Chief",
+          to: "New bot 1",
+          task: "t",
+        },
+      ],
+    },
+    status: {
+      "New bot 1": { state: "idle", line: "x" },
+      Chief: { state: "working", line: "Waiting", on: "New bot 1" },
+    },
     spend: { "New bot 1": { day: "d", usd: 1, tokensIn: 1, tokensOut: 1 } },
     vms: [{ id: "v", bot: "New bot 1" }],
     selected: "New bot 1",
-    memory: { team: "", bots: { "New bot 1": "- a" }, history: [{ at: 1, scope: "New bot 1", text: "- old" }] },
+    memory: {
+      team: "",
+      bots: { "New bot 1": "- a" },
+      history: [{ at: 1, scope: "New bot 1", text: "- old" }],
+    },
   } as unknown as State;
   const r = renameState(s, "New bot 1", "Writer") as any;
   expect(r.custom[0]).toMatchObject({ name: "Writer", named: true });
@@ -131,7 +195,8 @@ test("mentions and names", () => {
 });
 
 test("handover waits for the user: done resolves, cancel and stop reject", async () => {
-  const item = (bot: string) => pushFeed(bot, { kind: "handover", vmId: "v", reason: "sign in", status: "waiting" });
+  const item = (bot: string) =>
+    pushFeed(bot, { kind: "handover", vmId: "v", reason: "sign in", status: "waiting" });
   expect(statusOf(get(), "Builder").line).not.toBe("Needs you");
   let id = item("Builder");
   const p = waitForHandover("Builder", id, "sign in");
