@@ -10,4 +10,4 @@ pre-commit:
     # rather than getting its unstaged lines swept in: stage the rest, or
     # `git stash --keep-index`, and commit again.
     - name: format
-      run: bun fmt --staged
+      run: bun fmt --no-script --staged

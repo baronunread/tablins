@@ -53,7 +53,7 @@ rather than an issue.
 
 ## Local development
 
-You need [Bun](https://bun.sh) 1.4.
+You need [Bun](https://bun.sh) 1.5.
 
 ```sh
 bun install                    # also installs the pre-commit hook
