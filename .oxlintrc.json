@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": ["dist/", ".wrangler/", ".agents/**", ".claude/**", ".oxlint/anti-slop/**"],
   "jsPlugins": [
     { "name": "anti-slop", "specifier": "./.oxlint/anti-slop/index.ts" },
