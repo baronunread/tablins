@@ -19,8 +19,8 @@
     "prepare": "lefthook install"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.10.0",
-    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
     "@json-render/core": "^0.24.0",
     "@json-render/react": "^0.24.0",
     "@ui-sdk/core": "^0.1.0-beta.25",
@@ -28,15 +28,15 @@
     "geist": "^1.10.0",
     "react": "19",
     "react-dom": "19",
-    "streamdown": "^2.8.3",
+    "streamdown": "^2.8.4",
     "swr": "^2.3.0",
     "unkernel": "0.2.0-261128-df6d726",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261214.1",
-    "@oxlint/plugins": "1.98.0",
-    "@types/bun": "^1.4.5",
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@oxlint/plugins": "1.99.0",
+    "@types/bun": "^1.5.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19",
     "emulate": "0.15.0",
